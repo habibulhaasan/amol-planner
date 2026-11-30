@@ -1,0 +1,28 @@
+{
+  "name": "amol-planner",
+  "version": "1.0.0",
+  "private": true,
+  "description": "আমল প্ল্যানার — Daily check, monthly habit tracker & calendar (Next.js + Firebase)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "firebase": "^12.0.0",
+    "html2canvas": "^1.4.1",
+    "immer": "^10.1.1",
+    "jspdf": "^3.0.1",
+    "lucide-react": "latest",
+    "next": "latest",
+    "react": "latest",
+    "react-dom": "latest"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "typescript": "^5.6.0"
+  }
+}
