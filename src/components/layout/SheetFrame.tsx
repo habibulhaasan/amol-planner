@@ -8,9 +8,9 @@ import { themeVars } from "@/lib/utils";
 /** One printable A4 sheet. Re-fits to the page whenever `fitKey` (content structure) changes. */
 export default function SheetFrame({ p, m, fitKey, children }: { p: "h" | "c"; m: number; fitKey: string; children: ReactNode }) {
   const { cfg } = usePlanner();
-  const { pg } = useUi();
+  const { pg, view } = useUi();
   const ref = useRef<HTMLDivElement>(null);
-  const zf = useCallback(() => zoomFactor(ref.current, cfg.zoom, pg), [cfg.zoom, pg]);
+  const zf = useCallback(() => zoomFactor(ref.current, cfg.zoom, pg), [cfg.zoom, cfg.yg, pg, view]);
   const fit = useCallback(() => {
     const el = ref.current;
     if (el) (p === "c" ? fitCal : fitHabit)(el, zf);

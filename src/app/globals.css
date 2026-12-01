@@ -291,3 +291,13 @@ input.ib{font-family:inherit}
 .userbox{margin-top:auto;font-size:12.5px;color:var(--mute);padding:8px 10px;border-top:1px solid var(--line);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .errbar{position:fixed;top:0;left:0;right:0;z-index:90;background:#b4552d;color:#fff;font-size:13px;padding:6px 12px;text-align:center}
 @media print{.errbar,.mdfab{display:none!important}}
+
+/* ===== Whole-year grid (3 or 4 rows) ===== */
+.ygrid{display:grid;grid-template-columns:repeat(var(--cols,4),max-content);gap:10px;justify-content:center;align-items:start;width:100%}
+.ygrid .sheet{margin:0;box-shadow:0 1px 6px rgba(0,0,0,.28)}
+.ypair{display:flex;gap:6px;align-items:flex-start}
+@media print{
+  .ygrid{display:block!important}.ypair{display:contents}
+  .ygrid .sheet{break-after:page}
+  .ygrid > .sheet:last-child,.ygrid > .ypair:last-child > .sheet:last-child{break-after:auto}
+}

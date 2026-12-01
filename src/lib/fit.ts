@@ -4,8 +4,24 @@ const MMPX = 3.7795;
 const setZoom = (el: HTMLElement, v: number | string) => ((el.style as any).zoom = String(v));
 
 export function zoomFactor(el: HTMLElement | null, zoom: string | undefined, pg: string): number {
-  if (zoom && zoom !== "a") return +zoom;
   const pagesEl = document.getElementById("pages");
+  // Whole-year grid (3 or 4 rows): scale each month so the full year fits the screen at a glance.
+  const cols = +(pagesEl?.dataset.cols || 0), rows = +(pagesEl?.dataset.rows || 0);
+  if (pagesEl && cols && rows) {
+    const cs = getComputedStyle(pagesEl);
+    const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+    const gap = 10;
+    const bn = document.querySelector<HTMLElement>(".bnav");
+    const bottom = bn && getComputedStyle(bn).display !== "none" ? bn.offsetHeight : 0;
+    const top = pagesEl.getBoundingClientRect().top + window.scrollY;
+    const availW = pagesEl.clientWidth - padX - gap * (cols - 1);
+    const availH = window.innerHeight - top - bottom - 24 - gap * (rows - 1);
+    const isCal = pg === "c";
+    const cw = pg === "b" ? 507 * MMPX + 6 : (isCal ? 297 : 210) * MMPX;
+    const ch = (isCal ? 209 : 296) * MMPX;
+    return Math.max(0.06, Math.min(1, availW / (cols * cw), availH / (rows * ch)));
+  }
+  if (zoom && zoom !== "a") return +zoom;
   const av = (pagesEl && pagesEl.clientWidth) || window.innerWidth;
   if (pg === "b" && av >= 1060) return Math.min(1, (av - 44) / (507 * MMPX + 18));
   const isCal = !!el && el.dataset.p === "c";

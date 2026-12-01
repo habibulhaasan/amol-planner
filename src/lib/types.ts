@@ -34,6 +34,7 @@ export interface Config {
   dn: number; // daily view: number of days
   ws: number; // week start (0=Sun … 6=Sat)
   zoom?: string;
+  yg?: "l" | "3" | "4"; // whole-year layout: l=long list, 3/4 = number of rows in the grid
   cats: Category[]; // shared category/habit list
 }
 

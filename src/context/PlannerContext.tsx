@@ -12,7 +12,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { produce, type Draft } from "immer";
-import { collection, doc, onSnapshot, setDoc, type DocumentSnapshot } from "firebase/firestore";
+import { collection, doc, onSnapshot, setDoc } from "firebase/firestore";
 import { getDb } from "@/lib/firebase";
 import type { CalState, Category, Config, Habit, MonthState } from "@/lib/types";
 import { buildDefaultConfig, normalizeCal, normalizeConfig, normalizeMonth } from "@/lib/defaults";
@@ -43,11 +43,7 @@ export interface PlannerApi {
 const Ctx = createContext<PlannerApi | null>(null);
 
 export function PlannerProvider({ uid, children }: { uid: string; children: ReactNode }) {
-  const store = useRef({
-    cfg: buildDefaultConfig(),
-    months: {} as Record<string, MonthState>,
-    cal: {} as Record<string, CalState>,
-  }).current;
+  const store = useRef({ cfg: buildDefaultConfig(), months: {} as Record<string, MonthState>, cal: {} as Record<string, CalState> }).current;
   const timers = useRef(new Map<string, number>()).current;
   const dirty = useRef(new Set<string>()).current;
   const [ver, bump] = useReducer((x: number) => x + 1, 0);
@@ -56,9 +52,7 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
 
   const actions = useMemo(() => {
     const pathOf = (kind: Kind, key: string) =>
-      kind === "cfg"
-        ? doc(getDb(), "users", uid, "meta", "config")
-        : doc(getDb(), "users", uid, kind === "h" ? "habits" : "calendar", key);
+      kind === "cfg" ? doc(getDb(), "users", uid, "meta", "config") : doc(getDb(), "users", uid, kind === "h" ? "habits" : "calendar", key);
 
     const flush = async (id: string) => {
       timers.delete(id);
@@ -67,14 +61,12 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
       if (!data) return;
       try {
         await setDoc(pathOf(kind, key), JSON.parse(JSON.stringify(data)));
-      } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : "Firestore write failed";
-        setError(msg || "Firestore write failed");
+      } catch (e: any) {
+        setError(e?.message || "Firestore write failed");
       } finally {
         if (!timers.has(id)) dirty.delete(id);
       }
     };
-
     const queue = (kind: Kind, key: string) => {
       const id = kind + "|" + key;
       dirty.add(id);
@@ -82,53 +74,35 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
       if (old) clearTimeout(old);
       timers.set(id, window.setTimeout(() => flush(id), SAVE_DELAY));
     };
-
     const flushAll = () => {
       Array.from(timers.keys()).forEach((id) => {
-        const t = timers.get(id);
-        if (t !== undefined) clearTimeout(t);
-        void flush(id);
+        clearTimeout(timers.get(id));
+        flush(id);
       });
     };
 
     const updCfg: PlannerApi["updCfg"] = (fn) => {
-      store.cfg = produce(store.cfg, (d) => {
-        fn(d);
-      });
+      store.cfg = produce(store.cfg, (d) => { fn(d); });
       queue("cfg", "config");
       bump();
     };
-
     const updMonth: PlannerApi["updMonth"] = (y, m, fn) => {
       const k = monthKey(y, m);
-      store.months = {
-        ...store.months,
-        [k]: produce(store.months[k] || { c: {}, t: [], nt: "" }, (d) => {
-          fn(d);
-        }),
-      };
+      store.months = { ...store.months, [k]: produce(store.months[k] || { c: {}, t: [], nt: "" }, (d) => { fn(d); }) };
       queue("h", k);
       bump();
     };
-
     const updCal: PlannerApi["updCal"] = (y, m, fn) => {
       const k = monthKey(y, m);
-      store.cal = {
-        ...store.cal,
-        [k]: produce(store.cal[k] || { d: {}, nt: "" }, (d) => {
-          fn(d);
-        }),
-      };
+      store.cal = { ...store.cal, [k]: produce(store.cal[k] || { d: {}, nt: "" }, (d) => { fn(d); }) };
       queue("c", k);
       bump();
     };
-
     const updCats: PlannerApi["updCats"] = (y, m, fn) => {
       const s = store.months[monthKey(y, m)];
       if (s && s.cats) updMonth(y, m, (d) => { fn(d.cats!); });
       else updCfg((d) => { fn(d.cats); });
     };
-
     const updAllLists: PlannerApi["updAllLists"] = (y, fn) => {
       updCfg((d) => { fn(d.cats); });
       Object.keys(store.months).forEach((k) => {
@@ -136,22 +110,16 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
         if (yy === y && store.months[k].cats) updMonth(yy, mm, (d) => { fn(d.cats!); });
       });
     };
-
     const newId = () => {
-      const nextId = (store.cfg.id || 0) + 1;
-      updCfg((d) => {
-        d.id = nextId;
-      });
-      return "h" + nextId;
+      updCfg((d) => { d.id = (d.id || 0) + 1; });
+      return "h" + store.cfg.id;
     };
-
     const setHabitDay: PlannerApi["setHabitDay"] = (y, m, id, d, on) => {
       updMonth(y, m, (s) => {
         const a = s.c[id] || [];
         s.c[id] = on ? Array.from(new Set([...a, d])) : a.filter((x) => x !== d);
       });
     };
-
     return { updCfg, updMonth, updCal, updCats, updAllLists, newId, setHabitDay, queue, flushAll };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
@@ -164,41 +132,27 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
       got[k] = true;
       if (got.cfg && got.h && got.c) setReady(true);
     };
-    const fail = (e: unknown) => {
-      const msg = e instanceof Error ? e.message : "Firestore error";
-      setError(msg || "Firestore error");
-      setReady(true);
-    };
+    const fail = (e: any) => { setError(e?.message || "Firestore error"); setReady(true); };
 
     const unsubs = [
-      onSnapshot(
-        doc(db, "users", uid, "meta", "config"),
-        (snap: DocumentSnapshot) => {
-          const { fromCache, hasPendingWrites } = snap.metadata;
-          if (snap.exists()) {
-            if (!dirty.has("cfg|config") && !hasPendingWrites) {
-              store.cfg = normalizeConfig(snap.data());
-              bump();
-            }
-          } else if (!fromCache) {
-            actions.queue("cfg", "config"); // first run: persist defaults
+      onSnapshot(doc(db, "users", uid, "meta", "config"), (snap) => {
+        if (snap.exists()) {
+          if (!dirty.has("cfg|config") && !snap.metadata.hasPendingWrites) {
+            store.cfg = normalizeConfig(snap.data());
+            bump();
           }
-          done("cfg");
-        },
-        fail
-      ),
+        } else if (!snap.metadata.fromCache) {
+          actions.queue("cfg", "config"); // first run: persist defaults
+        }
+        done("cfg");
+      }, fail),
       onSnapshot(collection(db, "users", uid, "habits"), (snap) => {
         let changed = false;
         snap.docChanges().forEach((c) => {
           const key = c.doc.id;
           if (dirty.has("h|" + key) || c.doc.metadata.hasPendingWrites) return;
-          if (c.type === "removed") {
-            const n = { ...store.months };
-            delete n[key];
-            store.months = n;
-          } else {
-            store.months = { ...store.months, [key]: normalizeMonth(c.doc.data()) };
-          }
+          if (c.type === "removed") { const n = { ...store.months }; delete n[key]; store.months = n; }
+          else store.months = { ...store.months, [key]: normalizeMonth(c.doc.data()) };
           changed = true;
         });
         if (changed) bump();
@@ -209,23 +163,15 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
         snap.docChanges().forEach((c) => {
           const key = c.doc.id;
           if (dirty.has("c|" + key) || c.doc.metadata.hasPendingWrites) return;
-          if (c.type === "removed") {
-            const n = { ...store.cal };
-            delete n[key];
-            store.cal = n;
-          } else {
-            store.cal = { ...store.cal, [key]: normalizeCal(c.doc.data()) };
-          }
+          if (c.type === "removed") { const n = { ...store.cal }; delete n[key]; store.cal = n; }
+          else store.cal = { ...store.cal, [key]: normalizeCal(c.doc.data()) };
           changed = true;
         });
         if (changed) bump();
         done("c");
       }, fail),
     ];
-
-    const onHide = () => {
-      if (document.visibilityState === "hidden") actions.flushAll();
-    };
+    const onHide = () => { if (document.visibilityState === "hidden") actions.flushAll(); };
     window.addEventListener("pagehide", actions.flushAll);
     document.addEventListener("visibilitychange", onHide);
     return () => {
@@ -251,13 +197,7 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ver, actions]);
 
-  if (!ready) {
-    return (
-      <div className="center-screen">
-        <div className="spin" aria-label="লোড হচ্ছে" />
-      </div>
-    );
-  }
+  if (!ready) return <div className="center-screen"><div className="spin" aria-label="লোড হচ্ছে" /></div>;
   return (
     <Ctx.Provider value={value}>
       {error && <div className="errbar" role="alert">⚠ {error}</div>}

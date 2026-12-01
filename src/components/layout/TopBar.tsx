@@ -43,7 +43,12 @@ export default function TopBar() {
         <button className="ib lb" type="button" onClick={() => ui.setView(view === "y" ? "m" : "y")}>
           {view === "y" ? <><Icon name="file" />এক মাস</> : <><Icon name="calendar-range" />পুরো বছর</>}
         </button>
-        <select id="zm" aria-label="জুম" value={cfg.zoom || "a"} onChange={(e) => updCfg((d) => { d.zoom = e.target.value; })}>
+        <select id="yg" aria-label="বছরের লেআউট" value={cfg.yg || "3"} style={{ display: view === "y" ? "" : "none" }} onChange={(e) => updCfg((d) => { d.yg = e.target.value as "l" | "3" | "4"; })}>
+          <option value="3">৩ সারি (৪×৩)</option>
+          <option value="4">৪ সারি (৩×৪)</option>
+          <option value="l">লম্বা তালিকা</option>
+        </select>
+        <select id="zm" aria-label="জুম" style={{ display: view === "y" && (cfg.yg || "3") !== "l" ? "none" : "" }} value={cfg.zoom || "a"} onChange={(e) => updCfg((d) => { d.zoom = e.target.value; })}>
           <option value="a">জুম: অটো</option>
           <option value="0.5">৫০%</option>
           <option value="0.75">৭৫%</option>
