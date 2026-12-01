@@ -137,12 +137,13 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
 
     const unsubs = [
       onSnapshot(doc(db, "users", uid, "meta", "config"), (snap) => {
+        const { hasPendingWrites, fromCache } = snap.metadata;
         if (snap.exists()) {
-          if (!dirty.has("cfg|config") && !snap.metadata.hasPendingWrites) {
+          if (!dirty.has("cfg|config") && !hasPendingWrites) {
             store.cfg = normalizeConfig(snap.data());
             bump();
           }
-        } else if (!snap.metadata.fromCache) {
+        } else if (!fromCache) {
           actions.queue("cfg", "config"); // first run: persist defaults
         }
         done("cfg");
