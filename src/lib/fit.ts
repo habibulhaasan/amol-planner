@@ -3,6 +3,20 @@
 const MMPX = 3.7795;
 const setZoom = (el: HTMLElement, v: number | string) => ((el.style as any).zoom = String(v));
 
+export const GRID_ZOOM_STEPS = [0.06, 0.08, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.75, 1, 1.25, 1.5] as const;
+
+export function stepGridZoom(dir: 1 | -1, pg: string): string {
+  const cur = zoomFactor(null, undefined, pg);
+  if (dir > 0) {
+    const next = GRID_ZOOM_STEPS.find((z) => z > cur + 0.015);
+    return String(next ?? GRID_ZOOM_STEPS[GRID_ZOOM_STEPS.length - 1]);
+  }
+  for (let i = GRID_ZOOM_STEPS.length - 1; i >= 0; i--) {
+    if (GRID_ZOOM_STEPS[i] < cur - 0.015) return String(GRID_ZOOM_STEPS[i]);
+  }
+  return String(GRID_ZOOM_STEPS[0]);
+}
+
 export function zoomFactor(el: HTMLElement | null, zoom: string | undefined, pg: string): number {
   const pagesEl = document.getElementById("pages");
   // Whole-year grid (3 or 4 rows): scale each month so the full year fits the screen at a glance.

@@ -35,7 +35,7 @@ export interface Config {
   ws: number; // week start (0=Sun … 6=Sat)
   zoom?: string;
   yz?: string; // grid zoom: "w" fit width, "s" fit screen, or a number like "0.4"
-  yg?: "l" | "3" | "4"; // whole-year layout: l=long list, 3/4 = number of rows in the grid
+  yg?: "l" | "3" | "4" | "6"; // whole-year layout: l=long list, 3/4/6 = number of rows in the grid
   cats: Category[]; // shared category/habit list
 }
 

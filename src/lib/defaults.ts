@@ -43,7 +43,7 @@ export function normalizeConfig(raw: any): Config {
   c.ws = typeof c.ws === "number" ? c.ws : 6;
   c.dn = c.dn || 1;
   c.yz = c.yz || "w";
-  c.yg = (["l", "3", "4"].includes(c.yg as string) ? c.yg : "3") as Config["yg"];
+  c.yg = (["l", "3", "4", "6"].includes(c.yg as string) ? c.yg : "3") as Config["yg"];
   c.cats = raw && Array.isArray(raw.cats) ? fixCats(raw.cats) : d.cats;
   return c;
 }

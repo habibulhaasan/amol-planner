@@ -167,10 +167,20 @@ body.mdon .cd[data-day]:hover{background:color-mix(in srgb,var(--ac) 8%,#fff)}
 .mbrand{display:none;align-items:center;gap:8px;font-weight:700}
 .mbrand .logo{width:32px;height:32px;border-radius:10px;font-size:16px}
 .ctx,.act,.grp{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.act{margin-inline-start:auto}
+.hgrp{display:inline-flex;align-items:center;gap:6px}
+.zgrp{display:inline-flex;align-items:center}
+.zgrp>*{position:relative}
+.zgrp>*+*{margin-inline-start:-1px}
+.zgrp .ib:first-child{border-radius:12px 0 0 12px;padding:0 10px}
+.zgrp select{border-radius:0;max-inline-size:100%}
+.zgrp .ib:last-child{border-radius:0 12px 12px 0;padding:0 10px}
+.zgrp>*:hover,.zgrp>*:focus-within,.zgrp>*:focus-visible{z-index:1}
+.mopts-btn{display:none}
 .ib,.top select{height:38px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:14px;padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px}
 .ib:hover,.top select:hover{border-color:var(--ac)}
 .ib.pri{background:var(--ac);color:var(--on);border-color:var(--ac);font-weight:600}
-.ib:disabled{opacity:.5;cursor:wait}
+.ib:disabled{opacity:.5;cursor:not-allowed}
 .ib svg.ic{margin:0}.ib.pri svg.ic:first-child,.ib.lb svg.ic{margin-right:6px}
 .ib.sm{height:30px;padding:0 8px;border-radius:9px}
 input.ib{font-family:inherit}
@@ -258,18 +268,31 @@ input.ib{font-family:inherit}
 @media (max-width:899px){
  .mdp{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
  body.calpg:not(.mdon) .mdfab{display:inline-flex}
+ body.calpg:not(.mdon).has-hscroll .mdfab{bottom:calc(134px + env(safe-area-inset-bottom,0px))}
  .sheet[data-p="c"] .hd .tm{display:none!important}
- #pages{overflow-x:auto}
- .top{display:grid;grid-template-columns:1fr auto;gap:6px 10px;padding:8px 12px}
- .mbrand{grid-column:1;grid-row:1;font-size:16px}
- .act{grid-column:2;grid-row:1;flex-wrap:nowrap;gap:6px}
- .act .ib{height:36px;padding:0 10px}
+ #pages{padding:10px 8px 28px}
+ .top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:8px 12px}
+ .mbrand{grid-column:1;grid-row:1;font-size:15px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .act{grid-column:2;grid-row:1;flex-wrap:nowrap;gap:5px;margin-inline-start:0}
+ .act .ib{height:36px;min-width:36px;padding:0 9px}
  .lbl{display:none}.ib.pri svg.ic:first-child{margin-right:0}
- .ctx{grid-column:1/-1;grid-row:2;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px}
- .ctx::-webkit-scrollbar{display:none}.ctx>*{flex:none}
- .ctx .ib,.ctx select{height:34px;font-size:13px;padding:0 10px}
- #zm{display:none!important}
+ .ctx{grid-column:1/-1;grid-row:2;flex-wrap:wrap;overflow:visible;gap:6px;align-items:center}
+ .ctx .ib,.ctx select{height:36px;min-width:36px;font-size:13px;padding:0 10px;border-radius:10px}
+ .hgrp{gap:4px}
+ .zgrp .ib:first-child{border-radius:10px 0 0 10px;padding:0 9px;min-width:36px}
+ .zgrp .ib:last-child{border-radius:0 10px 10px 0;padding:0 9px;min-width:36px}
+ .zgrp select{max-inline-size:138px;text-overflow:ellipsis}
+ .top:not(.opts-open) .m-sec{display:none!important}
+ .mopts-btn{display:inline-flex;margin-inline-start:auto}
+ .mopts-btn.on{background:var(--acs);border-color:var(--ac);color:var(--ac);font-weight:600}
+ .hscroll-dock{bottom:calc(80px + env(safe-area-inset-bottom,0px));width:100%}
  .tip{font-size:12px;padding:6px 14px 0;text-align:left}
+}
+@media (max-width:400px){
+ .mbrand{font-size:14px}.mbrand .logo{width:28px;height:28px}
+ .act{gap:4px}.act .ib{height:34px;min-width:34px;padding:0 7px}
+ .palpop{max-width:calc(100dvw - 20px);flex-wrap:wrap}
+ .hero{padding:16px;gap:12px}.ring{width:72px;height:72px}
 }
 
 /* ===== Next.js / Firebase additions ===== */
@@ -302,6 +325,34 @@ input.ib{font-family:inherit}
   .ygrid > .sheet:last-child,.ygrid > .ypair:last-child > .sheet:last-child{break-after:auto}
 }
 
-/* year grid: allow sideways scroll when a fixed zoom is wider than the screen */
-#pages[data-cols]{overflow-x:auto}
+/* year grid & sheets: horizontal scroll container + sticky horizontal scrollbar */
+.sheet-scroll{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:18px;overflow-x:auto;--sb-thumb:color-mix(in srgb,var(--ink) 38%,transparent);--sb-track:color-mix(in srgb,var(--line) 45%,transparent);scrollbar-width:thin;scrollbar-color:var(--sb-thumb) var(--sb-track)}
+.sheet-scroll.both{flex-direction:row;flex-wrap:wrap;justify-content:safe center;align-items:flex-start}
+.sheet-scroll.both .sheet{margin:0}
+@supports not (scrollbar-color:auto){
+  .sheet-scroll{scrollbar-width:auto}
+  .sheet-scroll::-webkit-scrollbar{width:10px;height:10px}
+  .sheet-scroll::-webkit-scrollbar-thumb{background:var(--sb-thumb);border-radius:999px}
+  .sheet-scroll::-webkit-scrollbar-track{background:var(--sb-track);border-radius:999px}
+}
+.hscroll-dock{position:sticky;bottom:12px;z-index:25;align-self:center;width:min(100%,680px);display:flex;align-items:center;gap:6px;padding:5px 7px;border-radius:14px;background:color-mix(in srgb,var(--card) 94%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);box-shadow:var(--sh)}
+.hs-btn{flex:none;width:30px;height:30px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.hs-btn:hover:not(:disabled){border-color:var(--ac);color:var(--ac)}
+.hs-btn:disabled{opacity:.38;cursor:not-allowed}
+.hs-btn svg.ic{margin:0!important}
+.hs-track{flex:1;min-width:0;height:22px;border-radius:999px;background:var(--bg);border:1px solid var(--line);position:relative;cursor:pointer;touch-action:none;display:flex;align-items:center;padding:2px}
+.hs-thumb{height:100%;border-radius:999px;background:var(--ac);cursor:grab;will-change:transform;transition:opacity .15s}
+.hs-thumb:active{cursor:grabbing;opacity:.85}
+@media (pointer:coarse){
+  .hs-btn{width:36px;height:36px}
+  .hs-track{height:28px}
+}
+@media (forced-colors:active){
+  .hs-thumb{background:Highlight}
+  .hs-track{border-color:CanvasText}
+}
+@media print{
+  .hscroll-dock{display:none!important}
+  .sheet-scroll,.sheet-scroll.both{display:block;overflow:visible;padding:0}
+}
 .ygrid{width:max-content;min-width:100%;justify-content:safe center}
