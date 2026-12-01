@@ -1,9 +1,8 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { useAuth } from "@/context/AuthContext";
+import { useState } from "react";
 import { usePlanner } from "@/context/PlannerContext";
 import { useUi } from "@/context/UiContext";
-import { COLORS, MB } from "@/lib/constants";
+import { MB } from "@/lib/constants";
 import { GRID_ZOOM_STEPS, stepGridZoom } from "@/lib/fit";
 import Icon from "@/components/common/Icon";
 import { useMultiDate } from "@/hooks/useMultiDate";
@@ -11,24 +10,13 @@ import { useMultiDate } from "@/hooks/useMultiDate";
 export default function TopBar() {
   const { cfg, updCfg } = usePlanner();
   const ui = useUi();
-  const { signOut } = useAuth();
   const { pg, view, M, Y } = ui;
   const hide = pg === "i" || pg === "d" || pg === "t";
-  const pal = useRef<HTMLDetailsElement>(null);
   const md = useMultiDate();
   const [optsOpen, setOptsOpen] = useState(false);
   const grid = view === "y" && (cfg.yg || "3") !== "l";
   const yz = cfg.yz || "w";
   const isCustomYz = yz !== "w" && yz !== "s" && !GRID_ZOOM_STEPS.some((z) => String(z) === yz);
-
-  useEffect(() => {
-    const h = (e: MouseEvent) => {
-      const d = pal.current;
-      if (d && d.open && !d.contains(e.target as Node)) d.open = false;
-    };
-    document.addEventListener("click", h);
-    return () => document.removeEventListener("click", h);
-  }, []);
 
   const stepZoom = (dir: 1 | -1) => {
     const next = stepGridZoom(dir, pg);
@@ -41,7 +29,7 @@ export default function TopBar() {
   };
 
   return (
-    <header className={"top" + (optsOpen ? " opts-open" : "")}>
+    <header className={"top" + (optsOpen ? " opts-open" : "") + (hide ? " top-hide-desk" : "")}>
       <div className="mbrand"><span className="logo"><Icon name="moon-star" /></span><span>আমল প্ল্যানার</span></div>
       <div className="ctx" style={{ display: hide ? "none" : "" }}>
         <div className={"hgrp" + (grid ? " m-sec" : "")}>
@@ -124,29 +112,13 @@ export default function TopBar() {
           <Icon name="sliders" /><span>অপশন</span>
         </button>
       </div>
-      <div className="act">
-        <button id="pm" className="ib pri" type="button" aria-haspopup="dialog" style={{ display: hide ? "none" : "" }} onClick={(e) => ui.togglePopup("pdf", e.currentTarget)}>
+      <div className="act" style={{ display: hide ? "none" : "" }}>
+        <button id="pm" className="ib pri" type="button" aria-haspopup="dialog" onClick={(e) => ui.togglePopup("pdf", e.currentTarget)}>
           <Icon name="download" /><span className="lbl">PDF</span><Icon name="chevron-down" />
         </button>
-        <button id="pb" className="ib" type="button" aria-label="Print" style={{ display: hide ? "none" : "" }} onClick={() => window.print()}>
+        <button id="pb" className="ib" type="button" aria-label="Print" onClick={() => window.print()}>
           <Icon name="printer" />
         </button>
-        <details className="pal" ref={pal}>
-          <summary className="ib" aria-label="রঙ বদলান"><Icon name="palette" /></summary>
-          <div className="palpop">
-            <span className="sws" role="group" aria-label="রঙ">
-              {COLORS.map((c) => (
-                <button
-                  key={c} type="button" className={"sw" + (cfg.theme === c ? " on" : "")} style={{ background: c }}
-                  title={c === "#222222" ? "Minimal (কালো-ধূসর)" : c} aria-label={"রঙ " + c} onClick={() => ui.setTheme(c)}
-                />
-              ))}
-            </span>
-            <input type="color" id="cc" title="নিজের পছন্দের রঙ" aria-label="নিজের পছন্দের রঙ" value={cfg.theme} onChange={(e) => ui.setTheme(e.target.value)} />
-          </div>
-        </details>
-        <button className="ib" type="button" aria-label="ডার্ক মোড" onClick={ui.toggleDark}><Icon name="contrast" /></button>
-        <button className="ib" type="button" aria-label="লগ আউট" title="লগ আউট" onClick={() => signOut()}><Icon name="log-out" /></button>
       </div>
     </header>
   );
