@@ -25,6 +25,7 @@ const SAVE_DELAY = 700;
 
 export interface PlannerApi {
   cfg: Config;
+  cal: Record<string, CalState>;
   st: (y: number, m: number) => MonthState;
   cst: (y: number, m: number) => CalState;
   /** The habit/category list that applies to the month (own list or shared one). */
@@ -193,7 +194,7 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
         if (b) return b;
       }
     };
-    return { cfg: store.cfg, st, cst, cats, findHabit, ...actions };
+    return { cfg: store.cfg, cal: store.cal, st, cst, cats, findHabit, ...actions };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ver, actions]);
 

@@ -39,7 +39,7 @@ export function normalizeConfig(raw: any): Config {
   c.ctitle = c.ctitle || d.ctitle;
   c.theme = c.theme || d.theme;
   c.view = c.view === "y" ? "y" : "m";
-  c.pg = (["d", "h", "c", "b", "i"].includes(c.pg) ? c.pg : "h") as Config["pg"];
+  c.pg = (["d", "h", "c", "b", "i", "t"].includes(c.pg) ? c.pg : "h") as Config["pg"];
   c.ws = typeof c.ws === "number" ? c.ws : 6;
   c.dn = c.dn || 1;
   c.yz = c.yz || "w";

@@ -1,4 +1,4 @@
-export type PageKey = "d" | "h" | "c" | "b" | "i";
+export type PageKey = "d" | "h" | "c" | "b" | "i" | "t";
 export type ViewMode = "m" | "y";
 
 /** Schedule fields shared by habits and the "add new" form. */

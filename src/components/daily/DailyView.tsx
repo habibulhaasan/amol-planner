@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { usePlanner } from "@/context/PlannerContext";
 import { useUi } from "@/context/UiContext";
-import { DF, MB } from "@/lib/constants";
+import { DF, MB, MSH } from "@/lib/constants";
 import { fIso, greet, iso, ok, pIso, uid } from "@/lib/utils";
 import type { CalTask, Habit } from "@/lib/types";
 import Icon from "@/components/common/Icon";
@@ -45,7 +45,7 @@ function TaskItems({ y, m, d, tasks, placeholder }: { y: number; m: number; d: n
   return (
     <>
       {tasks.map((t) => (
-        <div className="dtk" key={t.u}>
+        <div className={"dtk" + (t.d ? " on" : "")} key={t.u}>
           <input type="checkbox" checked={t.d} aria-label="সম্পন্ন" onChange={(e) => edit((a) => { const x = a.find((q) => q.u === t.u); if (x) x.d = e.target.checked; })} />
           <Editable
             data-dt={t.u} value={t.t}
@@ -218,6 +218,23 @@ export default function DailyView() {
   const toggleHabit = (x: Day, id: string, on: boolean) => P.setHabitDay(x.y, x.m, id, x.d, on);
   const isOn = (x: Day, id: string) => (P.st(x.y, x.m).c[id] || []).includes(x.d);
 
+  const calNote = P.cst(x0.y, x0.m).nt?.trim();
+  const x0TasksDone = x0.tasks.filter((t) => t.d).length;
+  const x0Iso = iso(x0.y, x0.m, x0.d);
+  const nearbyTasks: { y: number; m: number; d: number; dateIso: string; task: CalTask }[] = [];
+  if (n === 1) {
+    for (let i = -7; i <= 14; i++) {
+      if (i === 0) continue;
+      const t = new Date(s0);
+      t.setDate(s0.getDate() + i);
+      const yy = t.getFullYear(), mm = t.getMonth(), dd = t.getDate();
+      const dIso = iso(yy, mm, dd);
+      (P.cst(yy, mm).d[dd] || []).forEach((task) => {
+        if (!task.d && task.t.trim()) nearbyTasks.push({ y: yy, m: mm, d: dd, dateIso: dIso, task });
+      });
+    }
+  }
+
   // ---- render --------------------------------------------------------------
   return (
     <div className="dv">
@@ -266,10 +283,50 @@ export default function DailyView() {
         <div className="cgrid">
           <section className="cc wide tcx">
             <header>
-              <h3><Icon name="calendar-days" />কাজ</h3>
-              <span className="cnt">{x0.tasks.filter((t) => t.d).length}/{x0.tasks.length}</span>
+              <h3><Icon name="calendar-days" />ক্যালেন্ডারের কাজ</h3>
+              <span className="cnt">{x0TasksDone}/{x0.tasks.length}</span>
+              <button className="ib sm" type="button" title="ক্যালেন্ডার খুলুন" onClick={() => { ui.setY(x0.y); ui.setM(x0.m); ui.setPg("c"); }}>
+                <Icon name="calendar-days" /><span>ক্যালেন্ডার</span>
+              </button>
+              <button className="ib sm" type="button" title="কাজের ইতিহাস" onClick={() => ui.setPg("t")}>
+                <Icon name="history" /><span>ইতিহাস</span>
+              </button>
             </header>
+            <div className="mini"><i style={{ width: (x0.tasks.length ? Math.round((x0TasksDone / x0.tasks.length) * 100) : 0) + "%" }} /></div>
+            {calNote && <p className="calnote"><b>মাসিক লক্ষ্য:</b> {calNote}</p>}
             <TaskItems y={x0.y} m={x0.m} d={x0.d} tasks={x0.tasks} placeholder="নতুন কাজ লিখে Enter চাপুন" />
+            {nearbyTasks.length > 0 && (
+              <div className="calrel">
+                <div className="calrel-hd">
+                  <span><Icon name="clock" />আসন্ন ও বাকি ক্যালেন্ডার কাজ ({nearbyTasks.length.toLocaleString("bn-BD")})</span>
+                  <button type="button" className="llink" onClick={() => ui.setPg("t")}>সব ইতিহাস দেখুন</button>
+                </div>
+                <div className="calrel-list">
+                  {nearbyTasks.slice(0, 8).map((item) => (
+                    <div className="calrel-it" key={item.dateIso + "-" + item.task.u}>
+                      <input
+                        type="checkbox"
+                        checked={item.task.d}
+                        aria-label={item.task.t}
+                        onChange={(e) => P.updCal(item.y, item.m, (c) => {
+                          const x = (c.d[item.d] || []).find((q) => q.u === item.task.u);
+                          if (x) x.d = e.target.checked;
+                        })}
+                      />
+                      <span className="calrel-txt">{item.task.t}</span>
+                      <button
+                        type="button"
+                        className={"calrel-dt" + (item.dateIso < x0Iso ? " past" : "")}
+                        title="এই তারিখে যান"
+                        onClick={() => ui.setDailyStart(item.dateIso)}
+                      >
+                        {item.d.toLocaleString("bn-BD")} {MSH[item.m]}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
           {groups.map((g, gi) => {
             const ids = g.ids.filter((id) => { const b = x0.map[id]; return b && ok(b, x0.m, x0.d, x0.y); });
@@ -321,7 +378,7 @@ export default function DailyView() {
                   })}
                 </tr>
                 <tr>
-                  <td className="nm"><b><Icon name="calendar-days" />কাজ</b><br /><small>ক্যালেন্ডার থেকে</small></td>
+                  <td className="nm"><b><Icon name="calendar-days" />ক্যালেন্ডারের কাজ</b><br /><small>ক্যালেন্ডার থেকে</small></td>
                   {days.map((x) => (
                     <td key={iso(x.y, x.m, x.d)} className={`tc tcx ${x.w === 5 ? "fri" : ""}`}>
                       <TaskItems y={x.y} m={x.m} d={x.d} tasks={x.tasks} placeholder="কাজ লিখে Enter চাপুন" />

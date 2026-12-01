@@ -13,7 +13,7 @@ export default function TopBar() {
   const ui = useUi();
   const { signOut } = useAuth();
   const { pg, view, M, Y } = ui;
-  const hide = pg === "i" || pg === "d";
+  const hide = pg === "i" || pg === "d" || pg === "t";
   const pal = useRef<HTMLDetailsElement>(null);
   const md = useMultiDate();
   const [optsOpen, setOptsOpen] = useState(false);
