@@ -21,11 +21,15 @@ export default function SheetFrame({ p, m, fitKey, children }: { p: "h" | "c"; m
   useEffect(() => {
     const onResize = () => { if (ref.current) applyZoom(ref.current, zf); };
     window.addEventListener("resize", onResize);
+    const pagesEl = document.getElementById("pages");
+    const ro = pagesEl ? new ResizeObserver(onResize) : null;
+    if (pagesEl && ro) ro.observe(pagesEl);
     const rf = () => fit();
     document.fonts?.ready.then(rf);
     document.fonts?.addEventListener("loadingdone", rf);
     return () => {
       window.removeEventListener("resize", onResize);
+      ro?.disconnect();
       document.fonts?.removeEventListener("loadingdone", rf);
     };
   }, [fit, zf]);

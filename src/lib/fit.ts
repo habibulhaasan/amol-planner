@@ -26,7 +26,7 @@ export function zoomFactor(el: HTMLElement | null, zoom: string | undefined, pg:
     const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
     const gap = 10;
     const bn = document.querySelector<HTMLElement>(".bnav");
-    const bottom = bn && getComputedStyle(bn).display !== "none" ? bn.offsetHeight : 0;
+    const bottom = bn && getComputedStyle(bn).display !== "none" && !document.body.classList.contains("bnav-col") ? bn.offsetHeight : 0;
     const top = pagesEl.getBoundingClientRect().top + window.scrollY;
     const availW = pagesEl.clientWidth - padX - gap * (cols - 1);
     const availH = window.innerHeight - top - bottom - 24 - gap * (rows - 1);
