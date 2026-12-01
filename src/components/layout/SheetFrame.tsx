@@ -10,7 +10,7 @@ export default function SheetFrame({ p, m, fitKey, children }: { p: "h" | "c"; m
   const { cfg } = usePlanner();
   const { pg, view } = useUi();
   const ref = useRef<HTMLDivElement>(null);
-  const zf = useCallback(() => zoomFactor(ref.current, cfg.zoom, pg), [cfg.zoom, cfg.yg, pg, view]);
+  const zf = useCallback(() => zoomFactor(ref.current, cfg.zoom, pg), [cfg.zoom, cfg.yg, cfg.yz, pg, view]);
   const fit = useCallback(() => {
     const el = ref.current;
     if (el) (p === "c" ? fitCal : fitHabit)(el, zf);

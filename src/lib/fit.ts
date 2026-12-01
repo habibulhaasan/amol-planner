@@ -19,7 +19,11 @@ export function zoomFactor(el: HTMLElement | null, zoom: string | undefined, pg:
     const isCal = pg === "c";
     const cw = pg === "b" ? 507 * MMPX + 6 : (isCal ? 297 : 210) * MMPX;
     const ch = (isCal ? 209 : 296) * MMPX;
-    return Math.max(0.06, Math.min(1, availW / (cols * cw), availH / (rows * ch)));
+    const yz = pagesEl.dataset.yz || "w";
+    const wFit = availW / (cols * cw);
+    if (yz === "s") return Math.max(0.06, Math.min(1, wFit, availH / (rows * ch))); // whole year on one screen
+    if (yz === "w") return Math.max(0.06, Math.min(1, wFit)); // fit width, scroll down a little
+    return Math.max(0.06, +yz || wFit); // fixed zoom
   }
   if (zoom && zoom !== "a") return +zoom;
   const av = (pagesEl && pagesEl.clientWidth) || window.innerWidth;

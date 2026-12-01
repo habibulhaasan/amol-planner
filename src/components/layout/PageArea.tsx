@@ -38,6 +38,7 @@ export default function PageArea() {
       className={!pdfJob && pg === "b" && !grid ? "both" : ""}
       data-cols={grid ? cols : undefined}
       data-rows={grid ? rows : undefined}
+      data-yz={grid ? cfg.yz || "w" : undefined}
     >
       {body}
     </div>

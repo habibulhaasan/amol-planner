@@ -21,6 +21,7 @@ export function buildDefaultConfig(): Config {
     dn: 1,
     ws: 6,
     yg: "3",
+    yz: "w",
     cats: buildCats(),
   };
 }
@@ -41,6 +42,7 @@ export function normalizeConfig(raw: any): Config {
   c.pg = (["d", "h", "c", "b", "i"].includes(c.pg) ? c.pg : "h") as Config["pg"];
   c.ws = typeof c.ws === "number" ? c.ws : 6;
   c.dn = c.dn || 1;
+  c.yz = c.yz || "w";
   c.yg = (["l", "3", "4"].includes(c.yg as string) ? c.yg : "3") as Config["yg"];
   c.cats = raw && Array.isArray(raw.cats) ? fixCats(raw.cats) : d.cats;
   return c;

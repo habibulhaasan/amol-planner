@@ -301,3 +301,7 @@ input.ib{font-family:inherit}
   .ygrid .sheet{break-after:page}
   .ygrid > .sheet:last-child,.ygrid > .ypair:last-child > .sheet:last-child{break-after:auto}
 }
+
+/* year grid: allow sideways scroll when a fixed zoom is wider than the screen */
+#pages[data-cols]{overflow-x:auto}
+.ygrid{width:max-content;min-width:100%;justify-content:safe center}

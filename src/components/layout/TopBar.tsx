@@ -5,6 +5,7 @@ import { usePlanner } from "@/context/PlannerContext";
 import { useUi } from "@/context/UiContext";
 import { COLORS, MB } from "@/lib/constants";
 import Icon from "@/components/common/Icon";
+import { useMultiDate } from "@/hooks/useMultiDate";
 
 export default function TopBar() {
   const { cfg, updCfg } = usePlanner();
@@ -13,6 +14,8 @@ export default function TopBar() {
   const { pg, view, M, Y } = ui;
   const hide = pg === "i" || pg === "d";
   const pal = useRef<HTMLDetailsElement>(null);
+  const md = useMultiDate();
+  const grid = view === "y" && (cfg.yg || "3") !== "l";
 
   useEffect(() => {
     const h = (e: MouseEvent) => {
@@ -48,7 +51,22 @@ export default function TopBar() {
           <option value="4">৪ সারি (৩×৪)</option>
           <option value="l">লম্বা তালিকা</option>
         </select>
-        <select id="zm" aria-label="জুম" style={{ display: view === "y" && (cfg.yg || "3") !== "l" ? "none" : "" }} value={cfg.zoom || "a"} onChange={(e) => updCfg((d) => { d.zoom = e.target.value; })}>
+        <select id="zy" aria-label="বছরের জুম" style={{ display: grid ? "" : "none" }} value={cfg.yz || "w"} onChange={(e) => updCfg((d) => { d.yz = e.target.value; })}>
+          <option value="w">জুম: প্রস্থে ফিট</option>
+          <option value="s">জুম: পুরো স্ক্রিনে ফিট</option>
+          <option value="0.3">৩০%</option>
+          <option value="0.4">৪০%</option>
+          <option value="0.5">৫০%</option>
+          <option value="0.75">৭৫%</option>
+          <option value="1">১০০%</option>
+        </select>
+        <button className="ib lb" type="button" style={{ display: grid ? "" : "none" }} title="প্রস্থে ফিট করুন" onClick={() => { updCfg((d) => { d.yz = "w"; }); window.scrollTo(0, 0); }}>
+          <Icon name="contrast" />ফিট
+        </button>
+        <button className={"ib lb" + (ui.MD.on ? " pri" : "")} type="button" style={{ display: pg === "c" || pg === "b" ? "" : "none" }} onClick={md.toggleMode}>
+          <Icon name="calendar-plus" />বহু তারিখে কাজ
+        </button>
+        <select id="zm" aria-label="জুম" style={{ display: grid ? "none" : "" }} value={cfg.zoom || "a"} onChange={(e) => updCfg((d) => { d.zoom = e.target.value; })}>
           <option value="a">জুম: অটো</option>
           <option value="0.5">৫০%</option>
           <option value="0.75">৭৫%</option>
