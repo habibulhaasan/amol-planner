@@ -1,4 +1,4 @@
-export type PageKey = "d" | "h" | "c" | "b" | "i" | "t";
+export type PageKey = "d" | "h" | "c" | "b" | "t" | "i" | "s";
 export type ViewMode = "m" | "y";
 
 /** Schedule fields shared by habits and the "add new" form. */
@@ -31,6 +31,8 @@ export interface Config {
   theme: string;
   view: ViewMode;
   pg: PageKey;
+  startPg?: PageKey | "last"; // initial page after login (web & android)
+  ntf?: boolean; // push notification enabled for timed calendar tasks
   dn: number; // daily view: number of days
   ws: number; // week start (0=Sun … 6=Sat)
   zoom?: string;
@@ -57,6 +59,8 @@ export interface CalTask {
   u: string;
   t: string;
   d: boolean;
+  tm?: string; // optional "HH:mm" (24h) for time & Android push notifications
+  ntf?: boolean; // notification toggle (defaults to true when tm is set)
 }
 
 /** users/{uid}/calendar/{YYYY-M} */

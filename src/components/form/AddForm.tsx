@@ -21,6 +21,7 @@ export default function AddForm() {
   const { cfg } = P;
   const { Y, M, form: F, setForm } = ui;
   const [fmsg, setFmsg] = useState("");
+  const [taskTime, setTaskTime] = useState("");
   const dateRef = useRef<HTMLInputElement>(null);
   const H = F.type === "h";
   const e = F.edit;
@@ -65,7 +66,12 @@ export default function AddForm() {
         P.updCal(y, m, (c) => {
           dd.forEach((d) => {
             const arr = c.d[d] || (c.d[d] = []);
-            names.forEach((nm) => { if (!arr.some((x) => x.t === nm)) { arr.push({ u: uid(), t: nm, d: false }); n++; } });
+            names.forEach((nm) => {
+              if (!arr.some((x) => x.t === nm && (x.tm || "") === taskTime)) {
+                arr.push(taskTime ? { u: uid(), t: nm, d: false, tm: taskTime, ntf: true } : { u: uid(), t: nm, d: false });
+                n++;
+              }
+            });
           });
         });
       });
@@ -154,6 +160,19 @@ export default function AddForm() {
                 <input type="text" value={F.newcat} placeholder="ক্যাটাগরির নাম" onChange={(ev) => setForm((f) => ({ ...f, newcat: ev.target.value }))} />
               )}
             </div>
+          </>
+        )}
+
+        {!H && (
+          <>
+            <label htmlFor="ftm">সময় (ঐচ্ছিক)</label>
+            <div className="row">
+              <input id="ftm" type="time" value={taskTime} onChange={(ev) => setTaskTime(ev.target.value)} />
+              {taskTime && (
+                <button type="button" className="ch" onClick={() => setTaskTime("")}>সময় মুছুন</button>
+              )}
+            </div>
+            <small className="n">সময় নির্ধারণ করলে অ্যান্ড্রয়েড অ্যাপে নির্ধারিত সময়ে পুশ নোটিফিকেশন পাবেন।</small>
           </>
         )}
 

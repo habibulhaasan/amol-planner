@@ -67,7 +67,11 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [sysDark, setSysDark] = useState(false);
   const toastTimer = useRef<number | undefined>(undefined);
 
-  const pg = (cfg.pg || "h") as PageKey;
+  const [pg, setPgState] = useState<PageKey>(() => {
+    const sp = cfg.startPg;
+    if (sp && sp !== "last") return sp;
+    return (cfg.pg || "d") as PageKey;
+  });
   const view = (cfg.view || "m") as ViewMode;
   const dark = darkPref ? darkPref === "dark" : sysDark;
 
@@ -90,7 +94,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
   }, []);
   const closeMd = useCallback(() => setMD(emptyMD()), []);
 
-  const setPg = useCallback((p: PageKey) => { setPopup(null); updCfg((d) => { d.pg = p; }); }, [updCfg]);
+  const setPg = useCallback((p: PageKey) => { setPopup(null); setPgState(p); updCfg((d) => { d.pg = p; }); }, [updCfg]);
   const setView = useCallback((v: ViewMode) => { setPopup(null); updCfg((d) => { d.view = v; }); }, [updCfg]);
   const setY = useCallback((y: number) => { setPopup(null); setMD((s) => ({ ...s, sel: new Set(), days: new Set() })); setYState(y); }, []);
   const nav = useCallback((d: number) => {

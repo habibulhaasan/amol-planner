@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { usePlanner } from "@/context/PlannerContext";
 import { useUi } from "@/context/UiContext";
 import { DF, MB, MSH } from "@/lib/constants";
-import { fIso, greet, iso, ok, pIso, uid } from "@/lib/utils";
+import { fIso, fmtTimeBn, greet, iso, ok, pIso, sortCalTasks, uid } from "@/lib/utils";
 import type { CalTask, Habit } from "@/lib/types";
 import Icon from "@/components/common/Icon";
 import Editable from "@/components/common/Editable";
@@ -35,43 +35,79 @@ function ScheduleSelect({ w, value, onChange, id }: { w: number; value: string; 
   );
 }
 
-/** Calendar tasks of one day: editable rows + "add" input. */
-function TaskItems({ y, m, d, tasks, placeholder }: { y: number; m: number; d: number; tasks: CalTask[]; placeholder: string }) {
+/** Calendar tasks of one day: editable rows + "add" input with optional time. */
+function TaskItems({ y, m, d, tasks, placeholder, grid = false }: { y: number; m: number; d: number; tasks: CalTask[]; placeholder: string; grid?: boolean }) {
   const P = usePlanner();
   const ui = useUi();
   const [text, setText] = useState("");
+  const [tm, setTm] = useState("");
   const edit = (fn: (a: CalTask[]) => void) => P.updCal(y, m, (c) => { fn(c.d[d] || (c.d[d] = [])); });
   const remove = (u: string) => edit((a) => { const i = a.findIndex((q) => q.u === u); if (i >= 0) a.splice(i, 1); });
+  const sorted = sortCalTasks(tasks);
+  const submit = () => {
+    const v = text.trim();
+    if (!v) return;
+    edit((a) => { a.push(tm ? { u: uid(), t: v, d: false, tm, ntf: true } : { u: uid(), t: v, d: false }); });
+    setText("");
+    setTm("");
+  };
   return (
     <>
-      {tasks.map((t) => (
-        <div className={"dtk" + (t.d ? " on" : "")} key={t.u}>
-          <input type="checkbox" checked={t.d} aria-label="সম্পন্ন" onChange={(e) => edit((a) => { const x = a.find((q) => q.u === t.u); if (x) x.d = e.target.checked; })} />
-          <Editable
-            data-dt={t.u} value={t.t}
-            onChange={(v) => edit((a) => { const x = a.find((q) => q.u === t.u); if (x) x.t = v; })}
-            onEnter={() => {
-              const nu = uid();
-              edit((a) => { const i = a.findIndex((q) => q.u === t.u); a.splice(i + 1, 0, { u: nu, t: "", d: false }); });
-              ui.focus(`[data-dt="${nu}"]`);
-            }}
-            onEmptyBlur={() => remove(t.u)}
+      <div className={grid ? "dtk-grid" : "dtk-col"}>
+        {sorted.map((t) => (
+          <div className={"dtk" + (t.d ? " on" : "")} key={t.u}>
+            <input type="checkbox" checked={t.d} aria-label="সম্পন্ন" onChange={(e) => edit((a) => { const x = a.find((q) => q.u === t.u); if (x) x.d = e.target.checked; })} />
+            <div className="dtk-body">
+              <Editable
+                data-dt={t.u} value={t.t}
+                onChange={(v) => edit((a) => { const x = a.find((q) => q.u === t.u); if (x) x.t = v; })}
+                onEnter={() => {
+                  const nu = uid();
+                  edit((a) => { const i = a.findIndex((q) => q.u === t.u); a.splice(i + 1, 0, { u: nu, t: "", d: false }); });
+                  ui.focus(`[data-dt="${nu}"]`);
+                }}
+                onEmptyBlur={() => remove(t.u)}
+              />
+              {t.tm && <span className="tm-pill">{fmtTimeBn(t.tm)}</span>}
+            </div>
+            <input
+              type="time"
+              className="dtk-tm"
+              value={t.tm || ""}
+              aria-label="সময়"
+              title="সময় নির্ধারণ"
+              onChange={(e) => edit((a) => {
+                const x = a.find((q) => q.u === t.u);
+                if (!x) return;
+                if (e.target.value) { x.tm = e.target.value; x.ntf = true; }
+                else { delete x.tm; delete x.ntf; }
+              })}
+            />
+            <button type="button" className="x" aria-label="মুছুন" onClick={() => remove(t.u)}><Icon name="x" /></button>
+          </div>
+        ))}
+      </div>
+      <div className="addt-row">
+        <input
+          type="text" className="addt" placeholder={placeholder} value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            submit();
+          }}
+        />
+        {grid && (
+          <input
+            type="time"
+            className="addt-tm"
+            value={tm}
+            aria-label="কাজের সময় (ঐচ্ছিক)"
+            title="সময় নির্ধারণ (ঐচ্ছিক)"
+            onChange={(e) => setTm(e.target.value)}
           />
-          <button type="button" className="x" aria-label="মুছুন" onClick={() => remove(t.u)}><Icon name="x" /></button>
-        </div>
-      ))}
-      <input
-        type="text" className="addt" placeholder={placeholder} value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter") return;
-          e.preventDefault();
-          const v = text.trim();
-          if (!v) return;
-          edit((a) => { a.push({ u: uid(), t: v, d: false }); });
-          setText("");
-        }}
-      />
+        )}
+      </div>
     </>
   );
 }
@@ -130,11 +166,11 @@ export default function DailyView() {
   const start = ui.dailyStart;
   const s0 = pIso(start);
 
-  // ---- days + groups -------------------------------------------------------
+  // ---- days + groups (current date at left, previous days to the right) ----
   const days: Day[] = [];
   for (let i = 0; i < n; i++) {
     const t = new Date(s0);
-    t.setDate(s0.getDate() + i);
+    t.setDate(s0.getDate() - i);
     const y = t.getFullYear(), m = t.getMonth(), d = t.getDate();
     const map: Record<string, Habit> = {};
     P.cats(y, m).forEach((c) => c.h.forEach((b) => { map[b.id] = b; }));
@@ -162,7 +198,7 @@ export default function DailyView() {
   const pc = T ? Math.round((K / T) * 100) : 0;
   const isToday = n === 1 && iso(x0.y, x0.m, x0.d) === todayS;
   const last = days[n - 1];
-  const title = n > 1 ? `${x0.d} ${MB[x0.m]} – ${last.d} ${MB[last.m]} ${last.y}` : `${DF[x0.w]}, ${x0.d} ${MB[x0.m]} ${x0.y}`;
+  const title = n > 1 ? `${last.d} ${MB[last.m]} – ${x0.d} ${MB[x0.m]} ${x0.y}` : `${DF[x0.w]}, ${x0.d} ${MB[x0.m]} ${x0.y}`;
   const sub = !T ? "এই সময়ে কোনো কাজ বা অভ্যাস নির্ধারিত নেই" : pc === 100 ? "মাশাআল্লাহ! সব সম্পন্ন হয়েছে" : `${K}/${T} সম্পন্ন · আরও ${T - K}টি বাকি`;
 
   const dstat = (y: number, m: number, d: number) => {
@@ -256,12 +292,12 @@ export default function DailyView() {
 
       <div className="strip">
         {Array.from({ length: 7 }, (_, j) => {
-          const i = j - 3;
+          const i = -j;
           const t = new Date(s0);
           t.setDate(s0.getDate() + i);
           const is = fIso(t);
           return (
-            <button key={i} type="button" className={`pl ${i >= 0 && i < n ? "on" : ""} ${is === todayS ? "td" : ""}`} onClick={() => ui.setDailyStart(is)}>
+            <button key={j} type="button" className={`pl ${j < n ? "on" : ""} ${is === todayS ? "td" : ""}`} onClick={() => ui.setDailyStart(is)}>
               <small>{DF[t.getDay()]}</small>
               <b>{t.getDate()}</b>
               <i><s style={{ width: Math.round(dstat(t.getFullYear(), t.getMonth(), t.getDate()) * 100) + "%" }} /></i>
@@ -294,7 +330,7 @@ export default function DailyView() {
             </header>
             <div className="mini"><i style={{ width: (x0.tasks.length ? Math.round((x0TasksDone / x0.tasks.length) * 100) : 0) + "%" }} /></div>
             {calNote && <p className="calnote"><b>মাসিক লক্ষ্য:</b> {calNote}</p>}
-            <TaskItems y={x0.y} m={x0.m} d={x0.d} tasks={x0.tasks} placeholder="নতুন কাজ লিখে Enter চাপুন" />
+            <TaskItems y={x0.y} m={x0.m} d={x0.d} tasks={x0.tasks} placeholder="নতুন কাজ লিখে Enter চাপুন" grid />
             {nearbyTasks.length > 0 && (
               <div className="calrel">
                 <div className="calrel-hd">
@@ -313,7 +349,10 @@ export default function DailyView() {
                           if (x) x.d = e.target.checked;
                         })}
                       />
-                      <span className="calrel-txt">{item.task.t}</span>
+                      <span className="calrel-txt">
+                        {item.task.t}
+                        {item.task.tm && <span className="tm-pill">{fmtTimeBn(item.task.tm)}</span>}
+                      </span>
                       <button
                         type="button"
                         className={"calrel-dt" + (item.dateIso < x0Iso ? " past" : "")}
@@ -361,7 +400,7 @@ export default function DailyView() {
             <table className="dt">
               <colgroup>
                 <col style={{ width: 150 }} />
-                {days.map((_, i) => <col key={i} style={{ minWidth: n > 7 ? 78 : 92 }} />)}
+                {days.map((_, i) => <col key={i} style={{ minWidth: 185 }} />)}
               </colgroup>
               <tbody>
                 <tr>

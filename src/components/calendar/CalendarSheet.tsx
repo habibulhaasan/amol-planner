@@ -4,7 +4,7 @@ import { usePlanner } from "@/context/PlannerContext";
 import { useUi } from "@/context/UiContext";
 import { useMultiDate } from "@/hooks/useMultiDate";
 import { DF, MB } from "@/lib/constants";
-import { dim, fdw, iso, uid } from "@/lib/utils";
+import { fIso, fmtTimeBn, dim, fdw, iso, sortCalTasks, uid } from "@/lib/utils";
 import type { CalTask } from "@/lib/types";
 import Icon from "@/components/common/Icon";
 import Editable from "@/components/common/Editable";
@@ -14,18 +14,30 @@ interface ItemProps {
   t: CalTask; y: number; m: number; day: number;
   onToggle: (u: string, on: boolean) => void;
   onText: (u: string, v: string) => void;
+  onTime: (u: string, tm: string) => void;
   onEnter: (u: string) => void;
   onRemove: (u: string) => void;
   onCopy: (text: string) => void;
 }
 
-const CalItem = memo(function CalItem({ t, onToggle, onText, onEnter, onRemove, onCopy }: ItemProps) {
+const CalItem = memo(function CalItem({ t, onToggle, onText, onTime, onEnter, onRemove, onCopy }: ItemProps) {
   return (
     <div className="ci">
       <input type="checkbox" checked={t.d} onChange={(e) => onToggle(t.u, e.target.checked)} aria-label="সম্পন্ন" />
-      <Editable
-        className="ctx" data-ct={t.u} value={t.t}
-        onChange={(v) => onText(t.u, v)} onEnter={() => onEnter(t.u)} onEmptyBlur={() => onRemove(t.u)}
+      <span className="cib">
+        {t.tm && <span className="citm">{fmtTimeBn(t.tm)}</span>}
+        <Editable
+          className="ctx" data-ct={t.u} value={t.t}
+          onChange={(v) => onText(t.u, v)} onEnter={() => onEnter(t.u)} onEmptyBlur={() => onRemove(t.u)}
+        />
+      </span>
+      <input
+        type="time"
+        className="tm ctm"
+        value={t.tm || ""}
+        aria-label="সময় নির্ধারণ"
+        title="সময় নির্ধারণ"
+        onChange={(e) => onTime(t.u, e.target.value)}
       />
       <button type="button" className="tm x cp" aria-label="অন্য তারিখেও যোগ করুন" title="অন্য তারিখেও যোগ করুন" onClick={() => onCopy(t.t.trim())}>
         <Icon name="copy-plus" />
@@ -44,8 +56,9 @@ export default function CalendarSheet({ y, m }: { y: number; m: number }) {
   const n = dim(y, m);
   const off = (fdw(y, m) - cfg.ws + 7) % 7;
   const rows = Math.ceil((off + n) / 7);
+  const todayIso = fIso(new Date());
 
-  const fitKey = [y, m, rows, cfg.ws, Object.keys(C.d).map((d) => d + ":" + C.d[d].length + ":" + C.d[d].reduce((a, x) => a + x.t.length, 0)).join(",")].join("/");
+  const fitKey = [y, m, rows, cfg.ws, Object.keys(C.d).map((d) => d + ":" + C.d[d].length + ":" + C.d[d].reduce((a, x) => a + x.t.length + (x.tm ? 6 : 0), 0)).join(",")].join("/");
 
   const edit = (day: number, fn: (arr: CalTask[]) => void) => P.updCal(y, m, (c) => { fn(c.d[day] || (c.d[day] = [])); });
 
@@ -74,22 +87,30 @@ export default function CalendarSheet({ y, m }: { y: number; m: number }) {
           const day = i - off + 1;
           if (day < 1 || day > n) return <div key={"o" + i} className="cd out" />;
           const w = (cfg.ws + (i % 7)) % 7;
-          const sel = ui.MD.on && ui.MD.sel.has(iso(y, m, day));
+          const dIso = iso(y, m, day);
+          const isToday = dIso === todayIso;
+          const sel = ui.MD.on && ui.MD.sel.has(dIso);
           return (
             <div
               key={day} data-day={day}
-              className={"cd" + (w === 5 ? " f" : "") + (sel ? " sel" : "")}
+              className={"cd" + (w === 5 ? " f" : "") + (isToday ? " today" : "") + (sel ? " sel" : "")}
               onClick={(e) => {
                 if (ui.MD.on && !(e.target as HTMLElement).closest("button,input,[contenteditable]")) md.togDay(m, day);
               }}
             >
               <span className="dn">{day}</span>
               <button type="button" className="tm cadd" aria-label="কাজ যোগ" onClick={() => addTask(day)}><Icon name="plus" /></button>
-              {(C.d[day] || []).map((t) => (
+              {sortCalTasks(C.d[day] || []).map((t) => (
                 <CalItem
                   key={t.u} t={t} y={y} m={m} day={day}
                   onToggle={(u, on) => edit(day, (a) => { const x = a.find((q) => q.u === u); if (x) x.d = on; })}
                   onText={(u, v) => edit(day, (a) => { const x = a.find((q) => q.u === u); if (x) x.t = v; })}
+                  onTime={(u, tm) => edit(day, (a) => {
+                    const x = a.find((q) => q.u === u);
+                    if (!x) return;
+                    if (tm) { x.tm = tm; x.ntf = true; }
+                    else { delete x.tm; delete x.ntf; }
+                  })}
                   onEnter={(u) => {
                     const nu = uid();
                     edit(day, (a) => { const i2 = a.findIndex((q) => q.u === u); a.splice(i2 + 1, 0, { u: nu, t: "", d: false }); });

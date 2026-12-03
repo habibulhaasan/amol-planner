@@ -1,5 +1,5 @@
 import { DF, MB, WD } from "./constants";
-import type { Habit, Sched } from "./types";
+import type { CalTask, Habit, Sched } from "./types";
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 export const clone = <T,>(o: T): T => JSON.parse(JSON.stringify(o));
@@ -87,3 +87,22 @@ export const greet = () => {
   const h = new Date().getHours();
   return h < 4 ? "শুভ রাত্রি" : h < 12 ? "শুভ সকাল" : h < 15 ? "শুভ দুপুর" : h < 18 ? "শুভ বিকাল" : "শুভ সন্ধ্যা";
 };
+
+/** Format "HH:mm" into compact Bengali 12-hour label (e.g. "২:৩০ PM"). */
+export function fmtTimeBn(tm?: string): string {
+  if (!tm || !/^\d{2}:\d{2}$/.test(tm)) return "";
+  const [hh, mm] = tm.split(":").map(Number);
+  const ap = hh >= 12 ? "PM" : "AM";
+  const h12 = hh % 12 || 12;
+  return `${h12.toLocaleString("bn-BD")}:${String(mm).padStart(2, "0").replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[+d])} ${ap}`;
+}
+
+/** Sort calendar tasks chronologically by time ("HH:mm"), keeping untimed tasks after timed ones. */
+export function sortCalTasks(tasks: CalTask[]): CalTask[] {
+  return [...tasks].sort((a, b) => {
+    if (a.tm && b.tm) return a.tm.localeCompare(b.tm);
+    if (a.tm) return -1;
+    if (b.tm) return 1;
+    return 0;
+  });
+}

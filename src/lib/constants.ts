@@ -13,11 +13,12 @@ export const DEF: { n: string; h: string[] }[] = [
 {n:"স্পেশাল টাস্ক",h:["শান্ত থাকা","ধীরে কথা বলা","নজরে হিফাজত"]}];
 export const TIPS: Record<string, string> = {h:"নাম ক্লিক করে বদলান। সারির ওপর মাউস নিলে (মোবাইলে সবসময়) সম্পাদনার বাটন আসে।",b:"নাম ক্লিক করে বদলান। সারির ওপর মাউস নিলে (মোবাইলে সবসময়) সম্পাদনার বাটন আসে।",c:"তারিখের ঘরের প্লাস বাটনে কাজ যোগ করুন, Enter চাপলে পরের লাইন খোলে। একই কাজ একাধিক তারিখে দিতে “বহু তারিখে কাজ” বা কাজের পাশের কপি বাটন চাপুন।"};
 
-export const NAV: { p: "d" | "h" | "c" | "b" | "i" | "t"; icon: string; label: string; short: string }[] = [
+export const NAV: { p: "d" | "h" | "c" | "b" | "t" | "i" | "s"; icon: string; label: string; short: string }[] = [
   { p: "d", icon: "calendar-check", label: "দৈনিক চেক", short: "দৈনিক" },
   { p: "h", icon: "list-checks", label: "অভ্যাস ট্র্যাকার", short: "ট্র্যাকার" },
   { p: "c", icon: "calendar-days", label: "ক্যালেন্ডার", short: "ক্যালেন্ডার" },
   { p: "b", icon: "columns-2", label: "দুটোই একসাথে", short: "দুটোই" },
   { p: "t", icon: "history", label: "কাজের ইতিহাস", short: "ইতিহাস" },
   { p: "i", icon: "circle-plus", label: "নতুন যোগ করুন", short: "যোগ" },
+  { p: "s", icon: "settings", label: "সেটিংস", short: "সেটিংস" },
 ];

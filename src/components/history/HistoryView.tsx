@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { usePlanner } from "@/context/PlannerContext";
 import { useUi } from "@/context/UiContext";
 import { DF, MB } from "@/lib/constants";
-import { fIso, iso } from "@/lib/utils";
+import { fIso, fmtTimeBn, iso, sortCalTasks } from "@/lib/utils";
 import type { CalTask } from "@/lib/types";
 import Icon from "@/components/common/Icon";
 import Editable from "@/components/common/Editable";
@@ -36,7 +36,7 @@ export default function HistoryView() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | "pending" | "done">("all");
   const [range, setRange] = useState<string>("all");
-  const [order, setOrder] = useState<"desc" | "asc">("desc");
+  const [order, setOrder] = useState<"today-first" | "desc" | "asc">("today-first");
 
   const todayDate = useMemo(() => new Date(), []);
   const todayIso = fIso(todayDate);
@@ -107,26 +107,36 @@ export default function HistoryView() {
       const dCount = matched.filter((t) => t.d).length;
       fTotal += matched.length;
       fDone += dCount;
-      filtered.push({ ...day, tasks: matched });
+      filtered.push({ ...day, tasks: sortCalTasks(matched) });
     });
 
-    filtered.sort((a, b) => (order === "desc" ? b.dateIso.localeCompare(a.dateIso) : a.dateIso.localeCompare(b.dateIso)));
+    filtered.sort((a, b) => {
+      if (order === "desc") return b.dateIso.localeCompare(a.dateIso);
+      if (order === "asc") return a.dateIso.localeCompare(b.dateIso);
+      // "today-first": current date first, then upcoming (asc), then past (desc)
+      const rank = (d: string) => (d === todayIso ? 0 : d > todayIso ? 1 : 2);
+      const ra = rank(a.dateIso), rb = rank(b.dateIso);
+      if (ra !== rb) return ra - rb;
+      return ra === 1 ? a.dateIso.localeCompare(b.dateIso) : b.dateIso.localeCompare(a.dateIso);
+    });
 
+    // Group consecutive days of the same month so Today -> Upcoming -> Past order stays intact
     const grouped: MonthGroup[] = [];
-    const map = new Map<string, MonthGroup>();
     filtered.forEach((day) => {
       const mk = `${day.y}-${day.m}`;
-      let g = map.get(mk);
-      if (!g) {
+      const last = grouped[grouped.length - 1];
+      let g: MonthGroup;
+      if (last && last.key.startsWith(mk + "#")) {
+        g = last;
+      } else {
         g = {
-          key: mk,
+          key: `${mk}#${grouped.length}`,
           label: `${MB[day.m]} ${day.y.toLocaleString("bn-BD", { useGrouping: false })}`,
           note: (P.cst(day.y, day.m).nt || "").trim(),
           done: 0,
           total: 0,
           days: [],
         };
-        map.set(mk, g);
         grouped.push(g);
       }
       g.days.push(day);
@@ -150,6 +160,14 @@ export default function HistoryView() {
     P.updCal(y, m, (c) => {
       const t = (c.d[d] || []).find((x) => x.u === u);
       if (t) t.t = text;
+    });
+  };
+  const setTaskTime = (y: number, m: number, d: number, u: string, tm: string) => {
+    P.updCal(y, m, (c) => {
+      const t = (c.d[d] || []).find((x) => x.u === u);
+      if (!t) return;
+      if (tm) { t.tm = tm; t.ntf = true; }
+      else { delete t.tm; delete t.ntf; }
     });
   };
   const removeTask = (y: number, m: number, d: number, u: string) => {
@@ -218,11 +236,11 @@ export default function HistoryView() {
           <button
             type="button"
             className="ib"
-            title={order === "desc" ? "নতুন তারিখ আগে" : "পুরোনো তারিখ আগে"}
-            onClick={() => setOrder((o) => (o === "desc" ? "asc" : "desc"))}
+            title="ক্রম পরিবর্তন করুন"
+            onClick={() => setOrder((o) => (o === "today-first" ? "desc" : o === "desc" ? "asc" : "today-first"))}
           >
             <Icon name="arrow-up-down" />
-            <span>{order === "desc" ? "নতুন আগে" : "পুরোনো আগে"}</span>
+            <span>{order === "today-first" ? "আজ ও আসন্ন" : order === "desc" ? "নতুন আগে" : "পুরোনো আগে"}</span>
           </button>
         </div>
       </div>
@@ -303,10 +321,21 @@ export default function HistoryView() {
                                 aria-label={t.t}
                                 onChange={(e) => toggleTask(day.y, day.m, day.d, t.u, e.target.checked)}
                               />
-                              <Editable
-                                value={t.t}
-                                onChange={(v) => editTask(day.y, day.m, day.d, t.u, v)}
-                                onEmptyBlur={() => removeTask(day.y, day.m, day.d, t.u)}
+                              <div className="dtk-body">
+                                <Editable
+                                  value={t.t}
+                                  onChange={(v) => editTask(day.y, day.m, day.d, t.u, v)}
+                                  onEmptyBlur={() => removeTask(day.y, day.m, day.d, t.u)}
+                                />
+                                {t.tm && <span className="tm-pill">{fmtTimeBn(t.tm)}</span>}
+                              </div>
+                              <input
+                                type="time"
+                                className="dtk-tm"
+                                value={t.tm || ""}
+                                aria-label="সময়"
+                                title="সময় নির্ধারণ"
+                                onChange={(e) => setTaskTime(day.y, day.m, day.d, t.u, e.target.value)}
                               />
                               <ConfirmBtn className="x" aria-label="মুছুন" onConfirm={() => removeTask(day.y, day.m, day.d, t.u)}>
                                 <Icon name="x" />

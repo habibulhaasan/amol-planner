@@ -8,6 +8,7 @@ import CalendarSheet from "@/components/calendar/CalendarSheet";
 import DailyView from "@/components/daily/DailyView";
 import AddForm from "@/components/form/AddForm";
 import HistoryView from "@/components/history/HistoryView";
+import SettingsView from "@/components/settings/SettingsView";
 
 interface HScrollMetrics {
   left: number;
@@ -191,6 +192,7 @@ export default function PageArea() {
     body = pdfJob.p === "c" ? <CalendarSheet key={"c" + pdfJob.m} y={Y} m={pdfJob.m} /> : <HabitSheet key={"h" + pdfJob.m} y={Y} m={pdfJob.m} />;
   } else if (pg === "d") body = <DailyView />;
   else if (pg === "t") body = <HistoryView />;
+  else if (pg === "s") body = <SettingsView />;
   else if (pg === "i") body = <AddForm />;
   else {
     body = (

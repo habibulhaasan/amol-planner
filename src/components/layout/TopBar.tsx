@@ -11,7 +11,7 @@ export default function TopBar() {
   const { cfg, updCfg } = usePlanner();
   const ui = useUi();
   const { pg, view, M, Y } = ui;
-  const hide = pg === "i" || pg === "d" || pg === "t";
+  const hide = pg === "i" || pg === "d" || pg === "t" || pg === "s";
   const md = useMultiDate();
   const [optsOpen, setOptsOpen] = useState(false);
   const grid = view === "y" && (cfg.yg || "3") !== "l";

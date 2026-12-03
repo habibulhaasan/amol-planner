@@ -178,62 +178,16 @@ export function Sidebar() {
 }
 
 export function BottomNav() {
-  const { pg, setPg, dark, toggleDark } = useUi();
-  const { user, signOut } = useAuth();
+  const { pg, setPg } = useUi();
   const [collapsed, setCollapsed] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     document.body.classList.toggle("bnav-col", collapsed);
     return () => { document.body.classList.remove("bnav-col"); };
   }, [collapsed]);
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDoc = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("click", onDoc);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("click", onDoc);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [menuOpen]);
-
-  const userName = user?.isAnonymous ? "অতিথি" : user?.displayName || user?.email || "";
-
   return (
-    <div ref={wrapRef} className={"bnav-wrap" + (collapsed ? " col" : "")}>
-      {menuOpen && !collapsed && (
-        <div className="bnav-pop" role="dialog" aria-label="থিম ও অ্যাকাউন্ট">
-          <div className="bnav-user">
-            <span className="bnav-uname" title={userName}>{userName || "অ্যাকাউন্ট"}</span>
-            <button
-              type="button"
-              className="ib sm logout-ic"
-              title="লগ আউট"
-              aria-label="লগ আউট"
-              onClick={() => { setMenuOpen(false); signOut(); }}
-            >
-              <Icon name="log-out" />
-            </button>
-          </div>
-          <div className="bnav-row">
-            <span className="bnav-lbl">থিম রঙ</span>
-            <ThemeSwatches />
-          </div>
-          <div className="bnav-acts">
-            <button type="button" className="ib" onClick={toggleDark} aria-pressed={dark}>
-              <Icon name="contrast" /><span>{dark ? "লাইট মোড" : "ডার্ক মোড"}</span>
-            </button>
-          </div>
-        </div>
-      )}
+    <div className={"bnav-wrap" + (collapsed ? " col" : "")}>
       <button
         type="button"
         className="bnav-tog"
@@ -241,7 +195,7 @@ export function BottomNav() {
         aria-controls="bottom-nav"
         aria-label={collapsed ? "নেভিগেশন দেখান" : "নেভিগেশন লুকান"}
         title={collapsed ? "নেভিগেশন দেখান" : "নেভিগেশন লুকান"}
-        onClick={() => { setCollapsed((v) => !v); setMenuOpen(false); }}
+        onClick={() => setCollapsed((v) => !v)}
       >
         <Icon name={collapsed ? "chevron-up" : "chevron-down"} />
       </button>
@@ -253,20 +207,11 @@ export function BottomNav() {
             type="button"
             aria-label={n.label}
             aria-current={pg === n.p ? "page" : undefined}
-            onClick={() => { setMenuOpen(false); setPg(n.p); }}
+            onClick={() => setPg(n.p)}
           >
             <Icon name={n.icon} /><span>{n.short}</span>
           </button>
         ))}
-        <button
-          type="button"
-          className={"nv" + (menuOpen ? " on" : "")}
-          aria-label="থিম ও লগ আউট"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((v) => !v)}
-        >
-          <Icon name="settings" /><span>সেটিংস</span>
-        </button>
       </nav>
     </div>
   );
