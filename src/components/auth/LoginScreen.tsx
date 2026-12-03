@@ -20,6 +20,10 @@ const errText = (code?: string) => {
       return "এই লগইন পদ্ধতি Firebase কনসোলে চালু করা নেই।";
     case "auth/network-request-failed":
       return "ইন্টারনেট সংযোগ নেই।";
+    case "auth/native-google-unsupported":
+      return "অ্যান্ড্রয়েড অ্যাপে Google লগইন এখনো কনফিগার করা হয়নি। অনুগ্রহ করে ইমেইল/পাসওয়ার্ড বা অতিথি হিসেবে লগইন করুন।";
+    case "auth/unauthorized-domain":
+      return "এই ডোমেইনটি Firebase Auth-এ অনুমোদিত নয়।";
     case "auth/popup-closed-by-user":
     case "auth/cancelled-popup-request":
       return "";

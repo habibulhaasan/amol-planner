@@ -30,10 +30,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isFirebaseConfigured) return;
-    return onAuthStateChanged(getAuthInstance(), (u) => {
-      setUser(u);
-      setLoading(false);
-    });
+    return onAuthStateChanged(
+      getAuthInstance(),
+      (u) => {
+        setUser(u);
+        setLoading(false);
+      },
+      () => {
+        setLoading(false);
+      }
+    );
   }, []);
 
   const api = useMemo<AuthApi>(
@@ -41,6 +47,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       loading,
       google: async () => {
+        const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+        if (cap?.isNativePlatform?.()) {
+          throw Object.assign(new Error("Native Google sign-in requires Android OAuth setup"), {
+            code: "auth/native-google-unsupported",
+          });
+        }
         await signInWithPopup(getAuthInstance(), new GoogleAuthProvider());
       },
       emailSignIn: async (e, p) => {
