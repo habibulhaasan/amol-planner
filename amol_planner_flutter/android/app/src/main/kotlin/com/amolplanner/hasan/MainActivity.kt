@@ -84,10 +84,11 @@ class MainActivity : FlutterActivity() {
         try {
             val mp = MediaPlayer()
             mp.setAudioAttributes(attrs)
-            val resId = if (soundId != "default") {
-                resources.getIdentifier(soundId, "raw", packageName)
-            } else {
-                0
+            val resId = when (soundId) {
+                "darud_ar" -> R.raw.darud_ar
+                "darud_bn" -> R.raw.darud_bn
+                "darud_swa" -> R.raw.darud_swa
+                else -> 0
             }
             if (resId != 0) {
                 val afd = resources.openRawResourceFd(resId)

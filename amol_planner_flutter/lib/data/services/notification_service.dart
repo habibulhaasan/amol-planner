@@ -206,7 +206,7 @@ class NotificationService {
     final isRing = audioStream == 'ring';
     final isPopup = displayMode == 'popup';
     final channelId =
-        'amol_zikr_${isPreset ? soundId : 'default'}_${isRing ? 'ring' : 'notif'}_${isPopup ? 'popup' : 'panel'}';
+        'amol_zikr_v2_${isPreset ? soundId : 'default'}_${isRing ? 'ring' : 'notif'}_${isPopup ? 'popup' : 'panel'}';
     final channelName =
         'রিমাইন্ডার (${reminderSoundLabel(soundId)} · ${isRing ? 'রিং' : 'নোটিফিকেশন'})';
     final usage = isRing
@@ -262,21 +262,6 @@ class NotificationService {
         'audioStream': audioStream,
       });
     } catch (_) {}
-
-    await init();
-    final hasPerm = await areNotificationsEnabled();
-    if (!hasPerm) return;
-    final details = await _ensureReminderDetails(
-      soundId: soundId,
-      audioStream: audioStream,
-      displayMode: displayMode,
-    );
-    await _plugin.show(
-      999,
-      'Amol Planner · $title',
-      'রিমাইন্ডার টেস্ট (${reminderSoundLabel(soundId)})',
-      details,
-    );
   }
 
   int? _parseMinutes(String? hhmm) {
