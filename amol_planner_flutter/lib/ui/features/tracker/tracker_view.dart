@@ -17,6 +17,69 @@ class TrackerView extends StatefulWidget {
 
 class _TrackerViewState extends State<TrackerView> {
   bool _showReport = false;
+  final List<ScrollController> _hControllers = [];
+  bool _syncingScroll = false;
+  double _lastOffset = 0;
+
+  @override
+  void dispose() {
+    for (final c in _hControllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  ScrollController _controllerAt(int idx) {
+    while (_hControllers.length <= idx) {
+      final ctrl = ScrollController(initialScrollOffset: _lastOffset);
+      ctrl.addListener(() {
+        if (_syncingScroll || !ctrl.hasClients) return;
+        _syncingScroll = true;
+        _lastOffset = ctrl.offset;
+        for (final other in _hControllers) {
+          if (other != ctrl && other.hasClients) {
+            final max = other.position.maxScrollExtent;
+            final target = _lastOffset.clamp(0.0, max);
+            if ((other.offset - target).abs() > 0.5) {
+              other.jumpTo(target);
+            }
+          }
+        }
+        _syncingScroll = false;
+      });
+      _hControllers.add(ctrl);
+    }
+    return _hControllers[idx];
+  }
+
+  Future<void> _addHabitToCategory(String catName) async {
+    final ctrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: Text('$catName — নতুন অভ্যাস'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'অভ্যাসের নাম লিখুন...'),
+          onSubmitted: (_) => Navigator.pop(dCtx, true),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx, false),
+            child: const Text('বাতিল'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dCtx, true),
+            child: const Text('যোগ করুন'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && ctrl.text.trim().isNotEmpty) {
+      widget.vm.addHabit(catName, ctrl.text);
+    }
+  }
 
   Future<void> _showHabitActions(Habit h, String catName) async {
     final vm = widget.vm;
@@ -159,13 +222,13 @@ class _TrackerViewState extends State<TrackerView> {
     final mState = vm.monthOf(y, m0);
     final cats = vm.catsOf(y, m0);
 
-    // 5 recent days ending at today (if viewing current month) or end of month
     final now = DateTime.now();
     final anchorDay = (y == now.year && m0 == now.month - 1) ? now.day : nDays;
-    final recentDays = <int>[
-      for (var i = 0; i < 5; i++)
-        if (anchorDay - i >= 1) anchorDay - i,
-    ];
+    // Current/anchor day at left, previous days scrollable to right
+    final allDays = <int>[for (var d = anchorDay; d >= 1; d--) d];
+
+    var ctrlIdx = 0;
+    final headerCtrl = _controllerAt(ctrlIdx++);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
@@ -224,7 +287,6 @@ class _TrackerViewState extends State<TrackerView> {
         ),
         const SizedBox(height: 8),
 
-        // Optional Graph Report Card
         if (_showReport) ...[
           _TrackerReportCard(
             y: y,
@@ -236,184 +298,274 @@ class _TrackerViewState extends State<TrackerView> {
           const SizedBox(height: 10),
         ],
 
-        // Loop-style 5-day Column Header
+        // Scrollable Day Column Header (synced with rows below)
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
           child: Row(
             children: [
-              const Expanded(
+              const SizedBox(
+                width: 152,
                 child: Text(
-                  'অভ্যাস',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  'অভ্যাস (← আগের দিন)',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
                 ),
               ),
-              for (final d in recentDays)
-                SizedBox(
-                  width: 34,
-                  child: Column(
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: headerCtrl,
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
                     children: [
-                      Text(
-                        df[jsWeekday(DateTime(y, m0 + 1, d))],
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: cs.onSurfaceVariant,
+                      for (final d in allDays)
+                        SizedBox(
+                          width: 36,
+                          child: Column(
+                            children: [
+                              Text(
+                                df[jsWeekday(DateTime(y, m0 + 1, d))],
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: cs.onSurfaceVariant,
+                                ),
+                              ),
+                              Text(
+                                toBnDigits(d),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: d == anchorDay
+                                      ? cs.primary
+                                      : cs.onSurface,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      Text(
-                        toBnDigits(d),
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: d == anchorDay ? cs.primary : cs.onSurface,
-                        ),
-                      ),
                     ],
                   ),
                 ),
+              ),
             ],
           ),
         ),
 
-        // Loop-style minimal rows grouped lightly by category
+        // Loop-style minimal rows grouped by category
         for (final cat in cats)
           Builder(
             builder: (context) {
               final visible = cat.h
                   .where((h) => isHabitVisibleInMonth(h, y, m0))
                   .toList();
-              if (visible.isEmpty) return const SizedBox.shrink();
+              final cardCtrl = _controllerAt(ctrlIdx++);
               return Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
+                  padding: const EdgeInsets.fromLTRB(12, 6, 8, 8),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Text(
-                            cat.n,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: cs.primary,
+                          Expanded(
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    cat.n,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: cs.primary,
+                                    ),
+                                  ),
+                                ),
+                                if (cat.ntf == true && cat.tm != null) ...[
+                                  const SizedBox(width: 6),
+                                  Icon(
+                                    Icons.notifications_active,
+                                    size: 13,
+                                    color: cs.primary,
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    formatTimeBn(cat.tm),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: cs.primary,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
-                          if (cat.ntf == true && cat.tm != null) ...[
-                            const SizedBox(width: 6),
-                            Icon(Icons.notifications_active,
-                                size: 13, color: cs.primary),
-                            const SizedBox(width: 2),
-                            Text(
-                              formatTimeBn(cat.tm),
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: cs.primary,
-                              ),
+                          IconButton(
+                            tooltip: '${cat.n}-এ অভ্যাস যোগ করুন',
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
                             ),
-                          ],
+                            icon: Icon(Icons.add, size: 19, color: cs.primary),
+                            onPressed: () => _addHabitToCategory(cat.n),
+                          ),
                         ],
                       ),
-                      const Divider(height: 10),
-                      for (final h in visible)
-                        Builder(
-                          builder: (context) {
-                            final checked = mState.c[h.id] ?? const [];
-                            var schedCount = 0;
-                            var doneCount = 0;
-                            for (var d = 1; d <= nDays; d++) {
-                              if (isHabitScheduled(h, m0, d, y)) {
-                                schedCount++;
-                                if (checked.contains(d)) doneCount++;
-                              }
-                            }
-                            final score =
-                                schedCount == 0 ? 0.0 : doneCount / schedCount;
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Row(
+                      if (visible.isNotEmpty) ...[
+                        const Divider(height: 8),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Fixed left column: score ring + habit names
+                            SizedBox(
+                              width: 140,
+                              child: Column(
                                 children: [
-                                  SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      value: score,
-                                      strokeWidth: 3,
-                                      backgroundColor:
-                                          cs.surfaceContainerHighest,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: InkWell(
-                                      onTap: () => _showHabitActions(h, cat.n),
-                                      child: Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              h.n,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w500,
-                                              ),
+                                  for (final h in visible)
+                                    Builder(
+                                      builder: (context) {
+                                        final checked =
+                                            mState.c[h.id] ?? const [];
+                                        var schedCount = 0;
+                                        var doneCount = 0;
+                                        for (var d = 1; d <= nDays; d++) {
+                                          if (isHabitScheduled(h, m0, d, y)) {
+                                            schedCount++;
+                                            if (checked.contains(d)) {
+                                              doneCount++;
+                                            }
+                                          }
+                                        }
+                                        final score = schedCount == 0
+                                            ? 0.0
+                                            : doneCount / schedCount;
+                                        return SizedBox(
+                                          height: 36,
+                                          child: InkWell(
+                                            onTap: () =>
+                                                _showHabitActions(h, cat.n),
+                                            child: Row(
+                                              children: [
+                                                SizedBox(
+                                                  width: 18,
+                                                  height: 18,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                    value: score,
+                                                    strokeWidth: 2.8,
+                                                    backgroundColor: cs
+                                                        .surfaceContainerHighest,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 7),
+                                                Expanded(
+                                                  child: Text(
+                                                    h.n,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      fontSize: 13.5,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (h.ntf == true)
+                                                  Icon(
+                                                    Icons.notifications_active,
+                                                    size: 12,
+                                                    color: cs.primary,
+                                                  ),
+                                              ],
                                             ),
                                           ),
-                                          if (h.ntf == true) ...[
-                                            const SizedBox(width: 4),
-                                            Icon(
-                                              Icons.notifications_active,
-                                              size: 13,
-                                              color: cs.primary,
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  for (final d in recentDays)
-                                    SizedBox(
-                                      width: 34,
-                                      height: 32,
-                                      child: isHabitScheduled(h, m0, d, y)
-                                          ? IconButton(
-                                              padding: EdgeInsets.zero,
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              onPressed: () => vm.toggleHabit(
-                                                y,
-                                                m0,
-                                                h.id,
-                                                d,
-                                                !checked.contains(d),
-                                              ),
-                                              icon: Icon(
-                                                checked.contains(d)
-                                                    ? Icons.check_rounded
-                                                    : Icons.close_rounded,
-                                                size: checked.contains(d)
-                                                    ? 20
-                                                    : 14,
-                                                color: checked.contains(d)
-                                                    ? cs.primary
-                                                    : cs.outlineVariant,
-                                              ),
-                                            )
-                                          : Center(
-                                              child: Text(
-                                                '·',
-                                                style: TextStyle(
-                                                  color: cs.outlineVariant,
-                                                ),
-                                              ),
-                                            ),
+                                        );
+                                      },
                                     ),
                                 ],
                               ),
-                            );
-                          },
+                            ),
+                            // Scrollable right day-columns
+                            Expanded(
+                              child: SingleChildScrollView(
+                                controller: cardCtrl,
+                                scrollDirection: Axis.horizontal,
+                                child: Column(
+                                  children: [
+                                    for (final h in visible)
+                                      Builder(
+                                        builder: (context) {
+                                          final checked =
+                                              mState.c[h.id] ?? const [];
+                                          return SizedBox(
+                                            height: 36,
+                                            child: Row(
+                                              children: [
+                                                for (final d in allDays)
+                                                  SizedBox(
+                                                    width: 36,
+                                                    height: 34,
+                                                    child: isHabitScheduled(
+                                                            h, m0, d, y)
+                                                        ? IconButton(
+                                                            padding:
+                                                                EdgeInsets.zero,
+                                                            visualDensity:
+                                                                VisualDensity
+                                                                    .compact,
+                                                            onPressed: () =>
+                                                                vm.toggleHabit(
+                                                              y,
+                                                              m0,
+                                                              h.id,
+                                                              d,
+                                                              !checked
+                                                                  .contains(d),
+                                                            ),
+                                                            icon: Icon(
+                                                              checked.contains(
+                                                                      d)
+                                                                  ? Icons
+                                                                      .check_rounded
+                                                                  : Icons
+                                                                      .close_rounded,
+                                                              size: checked
+                                                                      .contains(
+                                                                          d)
+                                                                  ? 19
+                                                                  : 13,
+                                                              color: checked
+                                                                      .contains(
+                                                                          d)
+                                                                  ? cs.primary
+                                                                  : cs
+                                                                      .outlineVariant,
+                                                            ),
+                                                          )
+                                                        : Center(
+                                                            child: Text(
+                                                              '·',
+                                                              style: TextStyle(
+                                                                color: cs
+                                                                    .outlineVariant,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                  ),
+                                              ],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
+                      ],
                     ],
                   ),
                 ),

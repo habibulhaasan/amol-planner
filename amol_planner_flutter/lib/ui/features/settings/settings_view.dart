@@ -70,9 +70,17 @@ class SettingsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final u = vm.user;
-    final userName = (u?.isAnonymous ?? false)
+    final displayName = (u?.displayName ?? '').trim();
+    final email = (u?.email ?? '').trim();
+    final isGuest = u?.isAnonymous ?? false;
+    final userTitle = isGuest
         ? 'অতিথি'
-        : (u?.displayName ?? u?.email ?? 'অ্যাকাউন্ট');
+        : (displayName.isNotEmpty
+            ? displayName
+            : (email.isNotEmpty ? email : 'অ্যাকাউন্ট'));
+    final userEmailLine = isGuest
+        ? 'গেস্ট অ্যাকাউন্ট'
+        : (displayName.isNotEmpty && email.isNotEmpty ? email : null);
 
     return Scaffold(
       appBar: AppBar(title: const Text('সেটিংস')),
@@ -282,14 +290,18 @@ class SettingsView extends StatelessWidget {
           Card(
             child: ListTile(
               leading: const Icon(Icons.person_outline),
-              title: Text(userName),
+              title: Text(userTitle),
               subtitle: Text(
-                vm.online
-                    ? (vm.hasPendingWrites
-                        ? 'ডেটা সিঙ্ক হচ্ছে...'
-                        : 'অনলাইন · সিঙ্কড')
-                    : 'অফলাইন মোড (সংযোগ পেলে সিঙ্ক হবে)',
+                [
+                  ?userEmailLine,
+                  vm.online
+                      ? (vm.hasPendingWrites
+                          ? 'ডেটা সিঙ্ক হচ্ছে...'
+                          : 'অনলাইন · সিঙ্কড')
+                      : 'অফলাইন মোড (সংযোগ পেলে সিঙ্ক হবে)',
+                ].join('\n'),
               ),
+              isThreeLine: userEmailLine != null,
               trailing: FilledButton.tonalIcon(
                 onPressed: () async {
                   Navigator.of(context).pop();

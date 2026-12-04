@@ -108,27 +108,37 @@ class _AddItemSheetState extends State<AddItemSheet> {
       maxChildSize: 0.96,
       builder: (ctx, scrollCtrl) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-        child: ListView(
-          controller: scrollCtrl,
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        child: Column(
           children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: cs.outlineVariant,
-                  borderRadius: BorderRadius.circular(99),
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 10),
+                      decoration: BoxDecoration(
+                        color: cs.outlineVariant,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    'নতুন যোগ করুন',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  ),
+                ],
               ),
             ),
-            const Text(
-              'নতুন যোগ করুন',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            SegmentedButton<bool>(
+            Expanded(
+              child: ListView(
+                controller: scrollCtrl,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                children: [
+                  SegmentedButton<bool>(
               segments: const [
                 ButtonSegment(value: true, label: Text('ক্যালেন্ডারের কাজ')),
                 ButtonSegment(value: false, label: Text('অভ্যাস (ট্র্যাকার)')),
@@ -343,63 +353,87 @@ class _AddItemSheetState extends State<AddItemSheet> {
                   ),
               ],
             ),
-            if (_time != null)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('নির্ধারিত সময়ে পুশ নোটিফিকেশন'),
-                value: _notify,
-                onChanged: (v) => setState(() => _notify = v),
-              ),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                _isCal
-                    ? '${toBnDigits(matched.length)}টি তারিখে ${toBnDigits(nNames)}টি কাজ যোগ হবে।'
-                    : 'এই সময়সূচিতে ${toBnDigits(matched.where((x) => x.y == year).length)} দিনের জন্য টিকের ঘর থাকবে।',
-                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+                  if (_time != null)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('নির্ধারিত সময়ে পুশ নোটিফিকেশন'),
+                      value: _notify,
+                      onChanged: (v) => setState(() => _notify = v),
+                    ),
+                ],
               ),
             ),
-            const SizedBox(height: 14),
-            FilledButton(
-              onPressed: () {
-                if (lines.isEmpty) return;
-                final tm = _time != null ? _fmtTime(_time!) : null;
-                if (_isCal) {
-                  if (matched.isEmpty) return;
-                  vm.addCalTasksScheduled(
-                    names: lines,
-                    dates: matched,
-                    tm: tm,
-                    ntf: _notify,
-                  );
-                } else {
-                  final catName = _selectedCat == '__new__'
-                      ? (_newCatCtrl.text.trim().isEmpty
-                          ? 'সাধারণ'
-                          : _newCatCtrl.text.trim())
-                      : (_selectedCat ?? 'সাধারণ');
-                  for (final nm in lines) {
-                    vm.addHabit(
-                      catName,
-                      nm,
-                      dw: _dw,
-                      mo: _mo,
-                      from: _from,
-                      to: _to,
-                      dates: _dates,
-                      tm: tm,
-                      ntf: _time != null ? _notify : null,
-                    );
-                  }
-                }
-                Navigator.pop(ctx);
-              },
-              child: const Text('যোগ করুন'),
+            SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                decoration: BoxDecoration(
+                  color: cs.surface,
+                  border: Border(top: BorderSide(color: cs.outlineVariant)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        _isCal
+                            ? '${toBnDigits(matched.length)}টি তারিখে ${toBnDigits(nNames)}টি কাজ যোগ হবে।'
+                            : 'এই সময়সূচিতে ${toBnDigits(matched.where((x) => x.y == year).length)} দিনের জন্য টিকের ঘর থাকবে।',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton(
+                      onPressed: () {
+                        if (lines.isEmpty) return;
+                        final tm = _time != null ? _fmtTime(_time!) : null;
+                        if (_isCal) {
+                          if (matched.isEmpty) return;
+                          vm.addCalTasksScheduled(
+                            names: lines,
+                            dates: matched,
+                            tm: tm,
+                            ntf: _notify,
+                          );
+                        } else {
+                          final catName = _selectedCat == '__new__'
+                              ? (_newCatCtrl.text.trim().isEmpty
+                                  ? 'সাধারণ'
+                                  : _newCatCtrl.text.trim())
+                              : (_selectedCat ?? 'সাধারণ');
+                          for (final nm in lines) {
+                            vm.addHabit(
+                              catName,
+                              nm,
+                              dw: _dw,
+                              mo: _mo,
+                              from: _from,
+                              to: _to,
+                              dates: _dates,
+                              tm: tm,
+                              ntf: _time != null ? _notify : null,
+                            );
+                          }
+                        }
+                        Navigator.pop(ctx);
+                      },
+                      child: const Text('যোগ করুন'),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),

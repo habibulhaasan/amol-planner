@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { usePlanner } from "@/context/PlannerContext";
 import { useUi } from "@/context/UiContext";
 import { COLORS, NAV } from "@/lib/constants";
+import { fIso } from "@/lib/utils";
 import type { PageKey } from "@/lib/types";
 import Icon from "@/components/common/Icon";
 
@@ -13,10 +14,36 @@ const START_PAGES: { value: PageKey | "last"; label: string }[] = [
 ];
 
 export default function SettingsView() {
-  const { cfg, updCfg } = usePlanner();
+  const { cfg, updCfg, exportBackupJson, importBackupJson } = usePlanner();
   const ui = useUi();
   const { user, signOut } = useAuth();
   const [notifPerm, setNotifPerm] = useState<string>("unsupported");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const exportJson = () => {
+    const data = exportBackupJson();
+    const blob = new Blob([data], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `amol-planner-backup-${fIso(new Date())}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    ui.msg("JSON ব্যাকআপ ডাউনলোড হয়েছে");
+  };
+
+  const importJson = async (file?: File) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      importBackupJson(text);
+      ui.msg("ব্যাকআপ সফলভাবে ইম্পোর্ট হয়েছে");
+    } catch {
+      ui.msg("সঠিক JSON ব্যাকআপ ফাইল নয়");
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
 
   useEffect(() => {
     if (typeof window !== "undefined" && "Notification" in window) {
@@ -179,6 +206,24 @@ export default function SettingsView() {
               <option value="6">৬ সারি (২×৬)</option>
               <option value="l">লম্বা তালিকা</option>
             </select>
+          </div>
+          <div className="sv-row">
+            <span>ডেটা ব্যাকআপ (JSON)</span>
+            <div className="row">
+              <button type="button" className="ib sm" onClick={exportJson}>
+                <Icon name="download" /><span>এক্সপোর্ট</span>
+              </button>
+              <button type="button" className="ib sm" onClick={() => fileRef.current?.click()}>
+                <Icon name="plus" /><span>ইম্পোর্ট</span>
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".json,application/json"
+                style={{ display: "none" }}
+                onChange={(e) => importJson(e.target.files?.[0])}
+              />
+            </div>
           </div>
           <div className="sv-row sv-acc">
             <span className="sv-uname" title={userName}>{userName || "অ্যাকাউন্ট"}</span>

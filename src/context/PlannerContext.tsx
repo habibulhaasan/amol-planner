@@ -25,6 +25,7 @@ const SAVE_DELAY = 700;
 
 export interface PlannerApi {
   cfg: Config;
+  months: Record<string, MonthState>;
   cal: Record<string, CalState>;
   st: (y: number, m: number) => MonthState;
   cst: (y: number, m: number) => CalState;
@@ -39,6 +40,8 @@ export interface PlannerApi {
   updAllLists: (y: number, fn: (c: Draft<Category[]>) => void) => void;
   newId: () => string;
   setHabitDay: (y: number, m: number, id: string, d: number, on: boolean) => void;
+  exportBackupJson: () => string;
+  importBackupJson: (rawJson: string) => void;
 }
 
 const Ctx = createContext<PlannerApi | null>(null);
@@ -195,7 +198,48 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
         if (b) return b;
       }
     };
-    return { cfg: store.cfg, cal: store.cal, st, cst, cats, findHabit, ...actions };
+    const exportBackupJson = () =>
+      JSON.stringify(
+        {
+          app: "Amol Planner",
+          exportedAt: new Date().toISOString(),
+          config: store.cfg,
+          habits: store.months,
+          calendar: store.cal,
+        },
+        null,
+        2
+      );
+    const importBackupJson = (rawJson: string) => {
+      const parsed = JSON.parse(rawJson);
+      if (!parsed || typeof parsed !== "object") throw new Error("Invalid backup JSON");
+      if (parsed.config && typeof parsed.config === "object") {
+        store.cfg = normalizeConfig(parsed.config);
+        actions.queue("cfg", "config");
+      }
+      if (parsed.habits && typeof parsed.habits === "object") {
+        const nextMonths = { ...store.months };
+        Object.entries(parsed.habits).forEach(([k, v]) => {
+          if (v && typeof v === "object") {
+            nextMonths[k] = normalizeMonth(v);
+            actions.queue("h", k);
+          }
+        });
+        store.months = nextMonths;
+      }
+      if (parsed.calendar && typeof parsed.calendar === "object") {
+        const nextCal = { ...store.cal };
+        Object.entries(parsed.calendar).forEach(([k, v]) => {
+          if (v && typeof v === "object") {
+            nextCal[k] = normalizeCal(v);
+            actions.queue("c", k);
+          }
+        });
+        store.cal = nextCal;
+      }
+      bump();
+    };
+    return { cfg: store.cfg, months: store.months, cal: store.cal, st, cst, cats, findHabit, ...actions, exportBackupJson, importBackupJson };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ver, actions]);
 
