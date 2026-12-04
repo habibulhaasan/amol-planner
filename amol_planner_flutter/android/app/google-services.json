@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "187628721370",
+    "project_id": "amol-planner",
+    "storage_bucket": "amol-planner.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:187628721370:android:7725e2a2ffb66068c0c1e3",
+        "android_client_info": {
+          "package_name": "com.amolplanner.hasan"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDBfRRO2MF68X4RLZ96sK8Wcc3KLI2gZRg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

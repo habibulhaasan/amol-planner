@@ -39,6 +39,7 @@ export default function LoginScreen() {
   const [pass, setPass] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const isNative = typeof window !== "undefined" && Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.());
 
   const run = async (fn: () => Promise<void>) => {
     setErr("");
@@ -58,8 +59,8 @@ export default function LoginScreen() {
         </div>
         <button type="button" className="lbtn" disabled={busy} onClick={() => run(A.google)}>Google দিয়ে চালিয়ে যান</button>
         <div className="or"><span>অথবা ইমেইল দিয়ে</span></div>
-        <input type="email" required autoComplete="email" placeholder="ইমেইল" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <input type="password" required minLength={6} autoComplete={mode === "in" ? "current-password" : "new-password"} placeholder="পাসওয়ার্ড" value={pass} onChange={(e) => setPass(e.target.value)} />
+        <input type="email" required autoComplete={isNative ? "off" : "email"} placeholder="ইমেইল" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input type="password" required minLength={6} autoComplete={isNative ? "off" : (mode === "in" ? "current-password" : "new-password")} placeholder="পাসওয়ার্ড" value={pass} onChange={(e) => setPass(e.target.value)} />
         {err && <div className="lerr" role="alert">{err}</div>}
         <button type="submit" className="lbtn pri" disabled={busy}>{mode === "in" ? "লগইন" : "অ্যাকাউন্ট খুলুন"}</button>
         <button type="button" className="llink" onClick={() => { setMode(mode === "in" ? "up" : "in"); setErr(""); }}>
