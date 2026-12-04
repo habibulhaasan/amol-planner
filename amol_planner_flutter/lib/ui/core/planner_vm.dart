@@ -44,6 +44,7 @@ class PlannerViewModel extends ChangeNotifier {
   bool get hasPendingWrites => _repo.hasPendingWrites;
   String? get error => _repo.error;
   Map<String, CalState> get allCalendar => _repo.calendar;
+  Map<String, MonthState> get allMonths => _repo.months;
 
   void _init() {
     _connSub = Connectivity().onConnectivityChanged.listen((res) {
@@ -444,8 +445,11 @@ class PlannerViewModel extends ChangeNotifier {
   Future<void> signInEmail(String email, String pass) =>
       _auth.signInWithEmail(email, pass);
 
-  Future<void> signUpEmail(String email, String pass) =>
-      _auth.signUpWithEmail(email, pass);
+  Future<void> signUpEmail(String name, String email, String pass) async {
+    await _auth.signUpWithEmail(name, email, pass);
+    user = _auth.currentUser;
+    notifyListeners();
+  }
 
   Future<void> signInGuest() => _auth.signInAsGuest();
 

@@ -13,11 +13,20 @@ class AuthService {
     );
   }
 
-  Future<void> signUpWithEmail(String email, String password) async {
-    await _auth.createUserWithEmailAndPassword(
+  Future<void> signUpWithEmail(
+    String name,
+    String email,
+    String password,
+  ) async {
+    final cred = await _auth.createUserWithEmailAndPassword(
       email: email.trim(),
       password: password,
     );
+    final cleanName = name.trim();
+    if (cleanName.isNotEmpty) {
+      await cred.user?.updateDisplayName(cleanName);
+      await cred.user?.reload();
+    }
   }
 
   Future<void> signInAsGuest() async {

@@ -71,7 +71,15 @@ class _AppShellState extends State<AppShell> {
       appBar: AppBar(
         title: Row(
           children: [
-            Icon(Icons.nights_stay_rounded, color: cs.primary, size: 22),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: Image.asset(
+                'assets/logo.png',
+                width: 26,
+                height: 26,
+                fit: BoxFit.cover,
+              ),
+            ),
             const SizedBox(width: 8),
             const Text(
               'Amol Planner',

@@ -157,51 +157,120 @@ class SettingsView extends StatelessWidget {
                   onTap: () => showCategoryManagerDialog(context, vm),
                 ),
                 const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.picture_as_pdf_outlined),
-                  title: Text(
-                      'PDF ডাউনলোড (${mb[vm.viewMonth0]} ${toBnDigits(vm.viewYear)})'),
-                  subtitle: const Text('ওয়েব ফরম্যাটে অভ্যাস ট্র্যাকার ও ক্যালেন্ডার'),
-                  trailing: Wrap(
-                    spacing: 6,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      OutlinedButton(
-                        onPressed: () => PdfExportService.shareHabitPdf(
-                          y: vm.viewYear,
-                          m0: vm.viewMonth0,
-                          cfg: vm.cfg,
-                          mState: vm.monthOf(vm.viewYear, vm.viewMonth0),
-                          cats: vm.catsOf(vm.viewYear, vm.viewMonth0),
-                        ),
-                        child: const Text('ট্র্যাকার'),
+                      Row(
+                        children: [
+                          const Icon(Icons.picture_as_pdf_outlined, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'PDF ডাউনলোড (${mb[vm.viewMonth0]} ${toBnDigits(vm.viewYear)})',
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  'ওয়েব ফরম্যাটে অভ্যাস ট্র্যাকার ও ক্যালেন্ডার',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      OutlinedButton(
-                        onPressed: () => PdfExportService.shareCalendarPdf(
-                          y: vm.viewYear,
-                          m0: vm.viewMonth0,
-                          cfg: vm.cfg,
-                          calState: vm.calOf(vm.viewYear, vm.viewMonth0),
-                        ),
-                        child: const Text('ক্যালেন্ডার'),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => PdfExportService.shareHabitPdf(
+                                y: vm.viewYear,
+                                m0: vm.viewMonth0,
+                                cfg: vm.cfg,
+                                mState: vm.monthOf(vm.viewYear, vm.viewMonth0),
+                                cats: vm.catsOf(vm.viewYear, vm.viewMonth0),
+                              ),
+                              child: const Text('অভ্যাস ট্র্যাকার'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => PdfExportService.shareCalendarPdf(
+                                y: vm.viewYear,
+                                m0: vm.viewMonth0,
+                                cfg: vm.cfg,
+                                calState: vm.calOf(vm.viewYear, vm.viewMonth0),
+                              ),
+                              child: const Text('ক্যালেন্ডার'),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
                 const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.import_export),
-                  title: const Text('ডেটা ইম্পোর্ট ও এক্সপোর্ট (JSON)'),
-                  subtitle: const Text('সম্পূর্ণ ব্যাকআপ সেভ বা রিস্টোর করুন'),
-                  trailing: Wrap(
-                    spacing: 6,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      OutlinedButton(
-                        onPressed: () => _exportJson(context),
-                        child: const Text('এক্সপোর্ট'),
+                      Row(
+                        children: [
+                          const Icon(Icons.import_export, size: 20),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'ডেটা ইম্পোর্ট ও এক্সপোর্ট (JSON)',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  'সম্পূর্ণ ব্যাকআপ সেভ বা রিস্টোর করুন',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      OutlinedButton(
-                        onPressed: () => _importJson(context),
-                        child: const Text('ইম্পোর্ট'),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => _exportJson(context),
+                              child: const Text('এক্সপোর্ট'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => _importJson(context),
+                              child: const Text('ইম্পোর্ট'),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),

@@ -14,8 +14,10 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
+  final _rePassCtrl = TextEditingController();
   bool _signUp = false;
   bool _busy = false;
   bool _obscure = true;
@@ -23,8 +25,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
+    _nameCtrl.dispose();
     _emailCtrl.dispose();
     _passCtrl.dispose();
+    _rePassCtrl.dispose();
     super.dispose();
   }
 
@@ -79,16 +83,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       children: [
                         Row(
                           children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: cs.primary,
-                                borderRadius: BorderRadius.circular(13),
-                              ),
-                              child: Icon(
-                                Icons.nights_stay_rounded,
-                                color: cs.onPrimary,
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.asset(
+                                'assets/logo.png',
+                                width: 44,
+                                height: 44,
+                                fit: BoxFit.cover,
                               ),
                             ),
                             const SizedBox(width: 12),
@@ -111,6 +112,21 @@ class _LoginScreenState extends State<LoginScreen> {
                           ],
                         ),
                         const SizedBox(height: 20),
+                        if (_signUp) ...[
+                          TextFormField(
+                            controller: _nameCtrl,
+                            textCapitalization: TextCapitalization.words,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'নাম',
+                              prefixIcon: Icon(Icons.person_outline),
+                            ),
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'আপনার নাম লিখুন'
+                                : null,
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         TextFormField(
                           controller: _emailCtrl,
                           keyboardType: TextInputType.emailAddress,
@@ -127,7 +143,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         TextFormField(
                           controller: _passCtrl,
                           obscureText: _obscure,
-                          textInputAction: TextInputAction.done,
+                          textInputAction: _signUp
+                              ? TextInputAction.next
+                              : TextInputAction.done,
                           decoration: InputDecoration(
                             labelText: 'পাসওয়ার্ড',
                             prefixIcon: const Icon(Icons.lock_outline),
@@ -145,21 +163,44 @@ class _LoginScreenState extends State<LoginScreen> {
                               ? 'কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন'
                               : null,
                           onFieldSubmitted: (_) {
-                            if (_formKey.currentState!.validate() && !_busy) {
+                            if (!_signUp &&
+                                _formKey.currentState!.validate() &&
+                                !_busy) {
                               _run(
-                                () => _signUp
-                                    ? widget.vm.signUpEmail(
-                                        _emailCtrl.text,
-                                        _passCtrl.text,
-                                      )
-                                    : widget.vm.signInEmail(
-                                        _emailCtrl.text,
-                                        _passCtrl.text,
-                                      ),
+                                () => widget.vm.signInEmail(
+                                  _emailCtrl.text,
+                                  _passCtrl.text,
+                                ),
                               );
                             }
                           },
                         ),
+                        if (_signUp) ...[
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: _rePassCtrl,
+                            obscureText: _obscure,
+                            textInputAction: TextInputAction.done,
+                            decoration: const InputDecoration(
+                              labelText: 'পাসওয়ার্ড পুনরায় লিখুন',
+                              prefixIcon: Icon(Icons.lock_reset_outlined),
+                            ),
+                            validator: (v) => v != _passCtrl.text
+                                ? 'পাসওয়ার্ড মিলছে না'
+                                : null,
+                            onFieldSubmitted: (_) {
+                              if (_formKey.currentState!.validate() && !_busy) {
+                                _run(
+                                  () => widget.vm.signUpEmail(
+                                    _nameCtrl.text,
+                                    _emailCtrl.text,
+                                    _passCtrl.text,
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        ],
                         if (_error != null) ...[
                           const SizedBox(height: 10),
                           Text(
@@ -178,6 +219,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   _run(
                                     () => _signUp
                                         ? widget.vm.signUpEmail(
+                                            _nameCtrl.text,
                                             _emailCtrl.text,
                                             _passCtrl.text,
                                           )

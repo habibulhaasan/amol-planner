@@ -5,6 +5,7 @@ import '../../../domain/constants.dart';
 import '../../../domain/models.dart';
 import '../../core/planner_vm.dart';
 import 'category_manager.dart';
+import 'habit_detail_sheet.dart';
 
 class TrackerView extends StatefulWidget {
   const TrackerView({super.key, required this.vm});
@@ -79,87 +80,6 @@ class _TrackerViewState extends State<TrackerView> {
     if (ok == true && ctrl.text.trim().isNotEmpty) {
       widget.vm.addHabit(catName, ctrl.text);
     }
-  }
-
-  Future<void> _showHabitActions(Habit h, String catName) async {
-    final vm = widget.vm;
-    await showModalBottomSheet<void>(
-      context: context,
-      builder: (ctx) => ListenableBuilder(
-        listenable: vm,
-        builder: (ctx, _) {
-          final cs = Theme.of(ctx).colorScheme;
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    h.n,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Text(
-                    catName,
-                    style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-                  ),
-                  const Divider(height: 20),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      h.ntf == true
-                          ? Icons.notifications_active
-                          : Icons.notifications_none,
-                      color: h.ntf == true ? cs.primary : null,
-                    ),
-                    title: const Text('রিমাইন্ডার নোটিফিকেশন'),
-                    subtitle: Text(
-                      h.ntf == true && h.tm != null
-                          ? 'প্রতিদিন ${formatTimeBn(h.tm)}'
-                          : 'বন্ধ আছে',
-                    ),
-                    trailing: Switch(
-                      value: h.ntf == true,
-                      onChanged: (on) async {
-                        if (!on) {
-                          vm.updateHabitNotification(h.id, clearTime: true);
-                          return;
-                        }
-                        final picked = await showTimePicker(
-                          context: ctx,
-                          initialTime: TimeOfDay.now(),
-                        );
-                        if (picked != null) {
-                          final tm =
-                              '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-                          vm.updateHabitNotification(h.id, ntf: true, tm: tm);
-                        }
-                      },
-                    ),
-                  ),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.delete_outline, color: cs.error),
-                    title: Text(
-                      'অভ্যাস মুছুন',
-                      style: TextStyle(color: cs.error),
-                    ),
-                    onTap: () {
-                      vm.deleteHabit(h.id);
-                      Navigator.pop(ctx);
-                    },
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
   }
 
   Future<void> _downloadPdf(int y, int m0) async {
@@ -443,8 +363,12 @@ class _TrackerViewState extends State<TrackerView> {
                                         return SizedBox(
                                           height: 36,
                                           child: InkWell(
-                                            onTap: () =>
-                                                _showHabitActions(h, cat.n),
+                                            onTap: () => showHabitDetailSheet(
+                                              context,
+                                              widget.vm,
+                                              h,
+                                              cat.n,
+                                            ),
                                             child: Row(
                                               children: [
                                                 SizedBox(
