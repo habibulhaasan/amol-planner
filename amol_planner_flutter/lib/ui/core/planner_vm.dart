@@ -126,6 +126,11 @@ class PlannerViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setThemeMode(ThemeMode mode) {
+    themeMode = mode;
+    notifyListeners();
+  }
+
   MonthState monthOf(int y, int m0) => _repo.monthOf(y, m0);
   CalState calOf(int y, int m0) => _repo.calOf(y, m0);
   List<CategoryGroup> catsOf(int y, int m0) => _repo.catsOf(y, m0);
@@ -145,7 +150,17 @@ class PlannerViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addHabit(String catName, String habitName) {
+  void addHabit(
+    String catName,
+    String habitName, {
+    List<int> dw = const [],
+    List<int>? mo,
+    String? from,
+    String? to,
+    List<String>? dates,
+    String? tm,
+    bool? ntf,
+  }) {
     final uid = user?.uid;
     final cn = catName.trim();
     final hn = habitName.trim();
@@ -161,8 +176,181 @@ class PlannerViewModel extends ChangeNotifier {
           return created;
         },
       );
-      cat.h.add(Habit(id: id, n: hn));
+      cat.h.add(
+        Habit(
+          id: id,
+          n: hn,
+          dw: List<int>.from(dw),
+          mo: (mo != null && mo.isNotEmpty) ? List<int>.from(mo) : null,
+          from: (from != null && from.isNotEmpty) ? from : null,
+          to: (to != null && to.isNotEmpty) ? to : null,
+          dates: (dates != null && dates.isNotEmpty)
+              ? List<String>.from(dates)
+              : null,
+          tm: (tm != null && tm.isNotEmpty) ? tm : null,
+          ntf: ntf,
+        ),
+      );
     });
+    notifyListeners();
+  }
+
+  void updateHabitNotification(
+    String habitId, {
+    bool? ntf,
+    String? tm,
+    bool clearTime = false,
+  }) {
+    final uid = user?.uid;
+    if (uid == null) return;
+    _repo.updateConfig(uid, (c) {
+      for (final cat in c.cats) {
+        for (final h in cat.h) {
+          if (h.id == habitId) {
+            if (ntf != null) h.ntf = ntf;
+            if (clearTime) {
+              h.tm = null;
+              h.ntf = false;
+            } else if (tm != null) {
+              h.tm = tm.isEmpty ? null : tm;
+            }
+          }
+        }
+      }
+    });
+    notifyListeners();
+  }
+
+  void deleteHabit(String habitId) {
+    final uid = user?.uid;
+    if (uid == null) return;
+    _repo.updateConfig(uid, (c) {
+      for (final cat in c.cats) {
+        cat.h.removeWhere((h) => h.id == habitId);
+      }
+    });
+    notifyListeners();
+  }
+
+  void addCategory(String name) {
+    final uid = user?.uid;
+    final clean = name.trim();
+    if (uid == null || clean.isEmpty) return;
+    _repo.updateConfig(uid, (c) {
+      if (!c.cats.any((g) => g.n == clean)) {
+        c.cats.add(CategoryGroup(n: clean, h: []));
+      }
+    });
+    notifyListeners();
+  }
+
+  void renameCategory(int index, String newName) {
+    final uid = user?.uid;
+    final clean = newName.trim();
+    if (uid == null || clean.isEmpty) return;
+    _repo.updateConfig(uid, (c) {
+      if (index >= 0 && index < c.cats.length) c.cats[index].n = clean;
+    });
+    notifyListeners();
+  }
+
+  void moveCategory(int index, int delta) {
+    final uid = user?.uid;
+    if (uid == null) return;
+    _repo.updateConfig(uid, (c) {
+      final target = index + delta;
+      if (index < 0 || index >= c.cats.length || target < 0 || target >= c.cats.length) {
+        return;
+      }
+      final tmp = c.cats[index];
+      c.cats[index] = c.cats[target];
+      c.cats[target] = tmp;
+    });
+    notifyListeners();
+  }
+
+  void deleteCategory(int index) {
+    final uid = user?.uid;
+    if (uid == null) return;
+    _repo.updateConfig(uid, (c) {
+      if (index >= 0 && index < c.cats.length) c.cats.removeAt(index);
+    });
+    notifyListeners();
+  }
+
+  void updateCategoryNotification(
+    int index, {
+    bool? ntf,
+    String? tm,
+    bool clearTime = false,
+  }) {
+    final uid = user?.uid;
+    if (uid == null) return;
+    _repo.updateConfig(uid, (c) {
+      if (index < 0 || index >= c.cats.length) return;
+      final cat = c.cats[index];
+      if (ntf != null) cat.ntf = ntf;
+      if (clearTime) {
+        cat.tm = null;
+        cat.ntf = false;
+      } else if (tm != null) {
+        cat.tm = tm.isEmpty ? null : tm;
+      }
+    });
+    notifyListeners();
+  }
+
+  int addCalTasksScheduled({
+    required List<String> names,
+    required List<({int y, int m0, int d})> dates,
+    String? tm,
+    bool ntf = true,
+  }) {
+    final uid = user?.uid;
+    if (uid == null || names.isEmpty || dates.isEmpty) return 0;
+    final byMonth = <String, ({int y, int m0, List<int> days})>{};
+    for (final dt in dates) {
+      final key = monthKey(dt.y, dt.m0);
+      final cur = byMonth.putIfAbsent(
+        key,
+        () => (y: dt.y, m0: dt.m0, days: <int>[]),
+      );
+      if (!cur.days.contains(dt.d)) cur.days.add(dt.d);
+    }
+    var added = 0;
+    for (final entry in byMonth.values) {
+      _repo.updateCal(uid, entry.y, entry.m0, (c) {
+        for (final d in entry.days) {
+          final list = c.d.putIfAbsent('$d', () => []);
+          for (final nm in names) {
+            if (!list.any((x) => x.t == nm && (x.tm ?? '') == (tm ?? ''))) {
+              list.add(
+                CalTask(
+                  u: newUid(),
+                  t: nm,
+                  d: false,
+                  tm: (tm != null && tm.isNotEmpty) ? tm : null,
+                  ntf: (tm != null && tm.isNotEmpty) ? ntf : null,
+                ),
+              );
+              added++;
+            }
+          }
+        }
+      });
+    }
+    notifyListeners();
+    return added;
+  }
+
+  Future<bool> areNotificationsEnabled() => _ntf.areNotificationsEnabled();
+
+  String exportBackupJson() => _repo.exportBackupJson();
+
+  void importBackupJson(String rawJson) {
+    final uid = user?.uid;
+    if (uid == null) return;
+    _repo.importBackupJson(uid, rawJson);
     notifyListeners();
   }
 

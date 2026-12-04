@@ -11,6 +11,8 @@ class Habit {
     this.from,
     this.to,
     this.dates,
+    this.tm,
+    this.ntf,
   }) : dw = dw ?? [];
 
   final String id;
@@ -20,6 +22,8 @@ class Habit {
   String? from;
   String? to;
   List<String>? dates;
+  String? tm;
+  bool? ntf;
 
   factory Habit.fromJson(Map<String, dynamic> m) => Habit(
         id: (m['id'] ?? '').toString(),
@@ -29,6 +33,8 @@ class Habit {
         from: m['from'] as String?,
         to: m['to'] as String?,
         dates: (m['dates'] as List?)?.map((e) => e.toString()).toList(),
+        tm: m['tm'] as String?,
+        ntf: m['ntf'] as bool?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -39,6 +45,8 @@ class Habit {
         if (from != null && from!.isNotEmpty) 'from': from,
         if (to != null && to!.isNotEmpty) 'to': to,
         if (dates != null && dates!.isNotEmpty) 'dates': dates,
+        if (tm != null && tm!.isNotEmpty) 'tm': tm,
+        if (ntf != null) 'ntf': ntf,
       };
 
   Habit clone() => Habit(
@@ -49,14 +57,18 @@ class Habit {
         from: from,
         to: to,
         dates: dates == null ? null : List<String>.from(dates!),
+        tm: tm,
+        ntf: ntf,
       );
 }
 
 class CategoryGroup {
-  CategoryGroup({required this.n, required this.h});
+  CategoryGroup({required this.n, required this.h, this.tm, this.ntf});
 
   String n;
   List<Habit> h;
+  String? tm;
+  bool? ntf;
 
   factory CategoryGroup.fromJson(Map<String, dynamic> m) => CategoryGroup(
         n: (m['n'] ?? '').toString(),
@@ -64,15 +76,23 @@ class CategoryGroup {
                 ?.map((e) => Habit.fromJson(Map<String, dynamic>.from(e as Map)))
                 .toList() ??
             [],
+        tm: m['tm'] as String?,
+        ntf: m['ntf'] as bool?,
       );
 
   Map<String, dynamic> toJson() => {
         'n': n,
         'h': h.map((e) => e.toJson()).toList(),
+        if (tm != null && tm!.isNotEmpty) 'tm': tm,
+        if (ntf != null) 'ntf': ntf,
       };
 
-  CategoryGroup clone() =>
-      CategoryGroup(n: n, h: h.map((e) => e.clone()).toList());
+  CategoryGroup clone() => CategoryGroup(
+        n: n,
+        h: h.map((e) => e.clone()).toList(),
+        tm: tm,
+        ntf: ntf,
+      );
 }
 
 class PlannerConfig {
@@ -376,4 +396,40 @@ String greetingBn() {
   if (h < 15) return 'শুভ দুপুর';
   if (h < 18) return 'শুভ বিকাল';
   return 'শুভ সন্ধ্যা';
+}
+
+/// Port of web app's `matchDates`: returns list of (year, month0, day) matching schedule.
+List<({int y, int m0, int d})> matchScheduleDates({
+  required List<int> dw,
+  required List<int> mo,
+  String? from,
+  String? to,
+  List<String>? dates,
+  required int year,
+}) {
+  final out = <({int y, int m0, int d})>[];
+  if (dates != null && dates.isNotEmpty) {
+    for (final t in dates) {
+      final p = t.split('-').map(int.tryParse).toList();
+      if (p.length == 3 && p[0] != null && p[1] != null && p[2] != null) {
+        out.add((y: p[0]!, m0: p[1]! - 1, d: p[2]!));
+      }
+    }
+    return out;
+  }
+  final start = DateTime.tryParse((from != null && from.isNotEmpty) ? from : '$year-01-01') ??
+      DateTime(year, 1, 1);
+  final end = DateTime.tryParse((to != null && to.isNotEmpty) ? to : '$year-12-31') ??
+      DateTime(year, 12, 31);
+  final dummy = Habit(id: '', n: '', dw: dw, mo: mo, from: from, to: to);
+  var cur = DateTime(start.year, start.month, start.day);
+  var guard = 0;
+  while (!cur.isAfter(end) && guard < 1500) {
+    guard++;
+    if (isHabitScheduled(dummy, cur.month - 1, cur.day, cur.year)) {
+      out.add((y: cur.year, m0: cur.month - 1, d: cur.day));
+    }
+    cur = cur.add(const Duration(days: 1));
+  }
+  return out;
 }

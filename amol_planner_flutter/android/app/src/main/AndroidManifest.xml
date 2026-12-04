@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
     <application
-        android:label="আমল প্ল্যানার"
+        android:label="Amol Planner"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

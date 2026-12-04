@@ -43,7 +43,7 @@ class AmolPlannerApp extends StatelessWidget {
       builder: (context, _) {
         final seed = vm.cfg.theme;
         return MaterialApp(
-          title: 'আমল প্ল্যানার',
+          title: 'Amol Planner',
           debugShowCheckedModeBanner: false,
           themeMode: vm.themeMode,
           theme: AppTheme.build(seed, Brightness.light),

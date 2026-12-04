@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -175,7 +176,52 @@ class PlannerRepository {
   }
 
   void _syncNotifications() {
-    _ntf.syncScheduledTasks(enabled: config.ntf, calendar: calendar);
+    _ntf.syncScheduledTasks(
+      enabled: config.ntf,
+      config: config,
+      calendar: calendar,
+    );
+  }
+
+  String exportBackupJson() {
+    return const JsonEncoder.withIndent('  ').convert({
+      'app': 'Amol Planner',
+      'exportedAt': DateTime.now().toIso8601String(),
+      'config': config.toJson(),
+      'habits': months.map((k, v) => MapEntry(k, v.toJson())),
+      'calendar': calendar.map((k, v) => MapEntry(k, v.toJson())),
+    });
+  }
+
+  void importBackupJson(String uid, String rawJson) {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is! Map) throw const FormatException('Invalid backup JSON');
+    final map = Map<String, dynamic>.from(decoded);
+    if (map['config'] is Map) {
+      config = PlannerConfig.fromJson(
+        Map<String, dynamic>.from(map['config'] as Map),
+      );
+      _queueSave(uid, 'cfg', 'config');
+    }
+    if (map['habits'] is Map) {
+      (map['habits'] as Map).forEach((k, v) {
+        if (v is Map) {
+          months[k.toString()] =
+              MonthState.fromJson(Map<String, dynamic>.from(v));
+          _queueSave(uid, 'h', k.toString());
+        }
+      });
+    }
+    if (map['calendar'] is Map) {
+      (map['calendar'] as Map).forEach((k, v) {
+        if (v is Map) {
+          calendar[k.toString()] =
+              CalState.fromJson(Map<String, dynamic>.from(v));
+          _queueSave(uid, 'c', k.toString());
+        }
+      });
+    }
+    _syncNotifications();
   }
 
   void _queueSave(String uid, String kind, String key) {

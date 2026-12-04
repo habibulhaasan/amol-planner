@@ -1,138 +1,65 @@
 import 'package:flutter/material.dart';
 
 import '../../core/planner_vm.dart';
+import '../add/add_item_sheet.dart';
 import '../calendar/calendar_view.dart';
 import '../daily/daily_view.dart';
 import '../history/history_view.dart';
 import '../settings/settings_view.dart';
 import '../tracker/tracker_view.dart';
 
-class AppShell extends StatelessWidget {
+class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.vm});
 
   final PlannerViewModel vm;
 
-  Future<void> _showQuickAdd(BuildContext context) async {
-    final textCtrl = TextEditingController();
-    final catCtrl = TextEditingController(
-      text: vm.cfg.cats.isNotEmpty ? vm.cfg.cats.first.n : 'সাধারণ',
-    );
-    var isCal = true;
-    TimeOfDay? pickedTime;
-    var date = vm.selectedDaily;
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            16,
-            16,
-            MediaQuery.of(ctx).viewInsets.bottom + 18,
+class _AppShellState extends State<AppShell> {
+  bool _checkedNotif = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkNotifPermission());
+  }
+
+  Future<void> _checkNotifPermission() async {
+    if (_checkedNotif || !mounted) return;
+    _checkedNotif = true;
+    final enabled = await widget.vm.areNotificationsEnabled();
+    if (!enabled && mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.notifications_active_outlined, size: 32),
+          title: const Text('নোটিফিকেশন অনুমতি'),
+          content: const Text(
+            'নির্ধারিত সময়ে ক্যালেন্ডারের কাজ ও অভ্যাসের রিমাইন্ডার পেতে নোটিফিকেশন অনুমতি চালু করুন।',
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'নতুন যোগ করুন',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 10),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: true, label: Text('ক্যালেন্ডারের কাজ')),
-                  ButtonSegment(value: false, label: Text('অভ্যাস')),
-                ],
-                selected: {isCal},
-                onSelectionChanged: (s) => setModal(() => isCal = s.first),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: textCtrl,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: isCal ? 'কাজের নাম' : 'অভ্যাসের নাম',
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (isCal)
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final d = await showDatePicker(
-                            context: ctx,
-                            initialDate: date,
-                            firstDate: DateTime(2020),
-                            lastDate: DateTime(2035),
-                          );
-                          if (d != null) setModal(() => date = d);
-                        },
-                        icon: const Icon(Icons.calendar_today, size: 16),
-                        label: Text('${date.day}/${date.month}/${date.year}'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final t = await showTimePicker(
-                            context: ctx,
-                            initialTime: pickedTime ?? TimeOfDay.now(),
-                          );
-                          if (t != null) setModal(() => pickedTime = t);
-                        },
-                        icon: const Icon(Icons.access_time, size: 16),
-                        label: Text(
-                          pickedTime == null
-                              ? 'সময় (ঐচ্ছিক)'
-                              : pickedTime!.format(ctx),
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              else
-                TextField(
-                  controller: catCtrl,
-                  decoration: const InputDecoration(labelText: 'ক্যাটাগরি'),
-                ),
-              const SizedBox(height: 14),
-              FilledButton(
-                onPressed: () {
-                  final v = textCtrl.text.trim();
-                  if (v.isEmpty) return;
-                  if (isCal) {
-                    final tm = pickedTime == null
-                        ? null
-                        : '${pickedTime!.hour.toString().padLeft(2, '0')}:${pickedTime!.minute.toString().padLeft(2, '0')}';
-                    vm.addCalTask(
-                      date.year,
-                      date.month - 1,
-                      date.day,
-                      v,
-                      tm: tm,
-                    );
-                  } else {
-                    vm.addHabit(catCtrl.text, v);
-                  }
-                  Navigator.pop(ctx);
-                },
-                child: const Text('যোগ করুন'),
-              ),
-            ],
-          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('পরে'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await widget.vm.requestNotificationPermission();
+              },
+              child: const Text('অনুমতি দিন'),
+            ),
+          ],
         ),
-      ),
-    );
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final vm = widget.vm;
     final cs = Theme.of(context).colorScheme;
     final statusLabel = !vm.online
         ? 'অফলাইন'
@@ -147,7 +74,7 @@ class AppShell extends StatelessWidget {
             Icon(Icons.nights_stay_rounded, color: cs.primary, size: 22),
             const SizedBox(width: 8),
             const Text(
-              'আমল প্ল্যানার',
+              'Amol Planner',
               style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
             ),
             if (statusLabel != null) ...[
@@ -206,7 +133,11 @@ class AppShell extends StatelessWidget {
       ),
       floatingActionButton: FloatingActionButton(
         tooltip: 'নতুন যোগ করুন',
-        onPressed: () => _showQuickAdd(context),
+        onPressed: () => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          builder: (_) => AddItemSheet(vm: vm),
+        ),
         child: const Icon(Icons.add),
       ),
       bottomNavigationBar: NavigationBar(

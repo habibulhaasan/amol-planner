@@ -96,7 +96,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'আমল প্ল্যানার',
+                                  'Amol Planner',
                                   style: TextStyle(
                                     fontSize: 19,
                                     fontWeight: FontWeight.w700,

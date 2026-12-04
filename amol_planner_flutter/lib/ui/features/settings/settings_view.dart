@@ -1,7 +1,15 @@
-import 'package:flutter/material.dart';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../../data/services/pdf_export_service.dart';
 import '../../../domain/constants.dart';
+import '../../../domain/models.dart';
 import '../../core/planner_vm.dart';
+import '../tracker/category_manager.dart';
 
 class SettingsView extends StatelessWidget {
   const SettingsView({super.key, required this.vm});
@@ -15,6 +23,48 @@ class SettingsView extends StatelessWidget {
     ('t', 'কাজের ইতিহাস'),
     ('last', 'শেষ দেখা পাতা'),
   ];
+
+  Future<void> _exportJson(BuildContext context) async {
+    try {
+      final jsonStr = vm.exportBackupJson();
+      final dir = await getTemporaryDirectory();
+      final file = File(
+        '${dir.path}/amol-planner-backup-${formatIso(DateTime.now())}.json',
+      );
+      await file.writeAsString(jsonStr);
+      await Share.shareXFiles([XFile(file.path)], text: 'Amol Planner Backup');
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('এক্সপোর্ট করা যায়নি: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _importJson(BuildContext context) async {
+    try {
+      final res = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      final path = res?.files.single.path;
+      if (path == null) return;
+      final raw = await File(path).readAsString();
+      vm.importBackupJson(raw);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ব্যাকআপ সফলভাবে ইম্পোর্ট হয়েছে')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('ইম্পোর্ট ব্যর্থ হয়েছে: $e')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +123,7 @@ class SettingsView extends StatelessWidget {
           Card(
             child: SwitchListTile(
               title: const Text(
-                'ক্যালেন্ডার কাজের নোটিফিকেশন',
+                'ক্যালেন্ডার ও অভ্যাসের নোটিফিকেশন',
                 style: TextStyle(fontWeight: FontWeight.w600),
               ),
               subtitle: const Text(
@@ -84,6 +134,71 @@ class SettingsView extends StatelessWidget {
                 if (on) await vm.requestNotificationPermission();
                 vm.updateConfig((c) => c.ntf = on);
               },
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.folder_open_outlined),
+                  title: const Text('ক্যাটাগরি ম্যানেজার'),
+                  subtitle: const Text(
+                      'ক্যাটাগরি সাজানো, রিনেম ও নোটিফিকেশন সময় সেট করুন'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showCategoryManagerDialog(context, vm),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.picture_as_pdf_outlined),
+                  title: Text(
+                      'PDF ডাউনলোড (${mb[vm.viewMonth0]} ${toBnDigits(vm.viewYear)})'),
+                  subtitle: const Text('ওয়েব ফরম্যাটে অভ্যাস ট্র্যাকার ও ক্যালেন্ডার'),
+                  trailing: Wrap(
+                    spacing: 6,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => PdfExportService.shareHabitPdf(
+                          y: vm.viewYear,
+                          m0: vm.viewMonth0,
+                          cfg: vm.cfg,
+                          mState: vm.monthOf(vm.viewYear, vm.viewMonth0),
+                          cats: vm.catsOf(vm.viewYear, vm.viewMonth0),
+                        ),
+                        child: const Text('ট্র্যাকার'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => PdfExportService.shareCalendarPdf(
+                          y: vm.viewYear,
+                          m0: vm.viewMonth0,
+                          cfg: vm.cfg,
+                          calState: vm.calOf(vm.viewYear, vm.viewMonth0),
+                        ),
+                        child: const Text('ক্যালেন্ডার'),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.import_export),
+                  title: const Text('ডেটা ইম্পোর্ট ও এক্সপোর্ট (JSON)'),
+                  subtitle: const Text('সম্পূর্ণ ব্যাকআপ সেভ বা রিস্টোর করুন'),
+                  trailing: Wrap(
+                    spacing: 6,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => _exportJson(context),
+                        child: const Text('এক্সপোর্ট'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => _importJson(context),
+                        child: const Text('ইম্পোর্ট'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 10),
@@ -137,10 +252,7 @@ class SettingsView extends StatelessWidget {
                               value: ThemeMode.dark, label: Text('ডার্ক')),
                         ],
                         selected: {vm.themeMode},
-                        onSelectionChanged: (s) {
-                          vm.themeMode = s.first;
-                          vm.updateConfig((_) {});
-                        },
+                        onSelectionChanged: (s) => vm.setThemeMode(s.first),
                       ),
                     ],
                   ),

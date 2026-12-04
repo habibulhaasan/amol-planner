@@ -86,47 +86,82 @@ class _DailyViewState extends State<DailyView> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 88),
       children: [
-        // Date controls
-        Row(
-          children: [
-            IconButton.outlined(
-              onPressed: () =>
-                  vm.setDailyDate(sel.subtract(const Duration(days: 1))),
-              icon: const Icon(Icons.chevron_left),
-              tooltip: 'আগের দিন',
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: sel,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime(2035),
-                  );
-                  if (picked != null) vm.setDailyDate(picked);
-                },
-                icon: const Icon(Icons.calendar_today, size: 16),
-                label: Text(
-                  '${toBnDigits(d)} ${mb[m0]} ${toBnDigits(y)}',
-                  overflow: TextOverflow.ellipsis,
+        // Clear, unified Date Switcher
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          decoration: BoxDecoration(
+            color: cs.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: cs.outlineVariant),
+          ),
+          child: Row(
+            children: [
+              IconButton(
+                onPressed: () =>
+                    vm.setDailyDate(sel.subtract(const Duration(days: 1))),
+                icon: const Icon(Icons.chevron_left),
+                tooltip: 'আগের দিন',
+                visualDensity: VisualDensity.compact,
+              ),
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: sel,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2035),
+                    );
+                    if (picked != null) vm.setDailyDate(picked);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.calendar_today_outlined,
+                          size: 15,
+                          color: cs.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            '${df[jsWeekday(sel)]}, ${toBnDigits(d)} ${mb[m0]} ${toBnDigits(y)}',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 6),
-            IconButton.outlined(
-              onPressed: () =>
-                  vm.setDailyDate(sel.add(const Duration(days: 1))),
-              icon: const Icon(Icons.chevron_right),
-              tooltip: 'পরের দিন',
-            ),
-            const SizedBox(width: 6),
-            FilledButton.tonal(
-              onPressed: () => vm.setDailyDate(DateTime.now()),
-              child: const Text('আজ'),
-            ),
-          ],
+              if (selIso != todayIso)
+                Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: () => vm.setDailyDate(DateTime.now()),
+                    child: const Text('আজ'),
+                  ),
+                ),
+              IconButton(
+                onPressed: () =>
+                    vm.setDailyDate(sel.add(const Duration(days: 1))),
+                icon: const Icon(Icons.chevron_right),
+                tooltip: 'পরের দিন',
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 10),
 

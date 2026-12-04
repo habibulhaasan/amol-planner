@@ -12,6 +12,7 @@ class AppTheme {
     );
     return ThemeData(
       useMaterial3: true,
+      fontFamily: 'TiroBangla',
       colorScheme: scheme,
       scaffoldBackgroundColor:
           isDark ? const Color(0xFF0D1310) : const Color(0xFFF2F5F2),
