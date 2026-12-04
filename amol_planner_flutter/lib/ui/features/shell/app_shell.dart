@@ -5,6 +5,7 @@ import '../add/add_item_sheet.dart';
 import '../calendar/calendar_view.dart';
 import '../daily/daily_view.dart';
 import '../history/history_view.dart';
+import '../more/more_view.dart';
 import '../settings/settings_view.dart';
 import '../tracker/tracker_view.dart';
 
@@ -137,17 +138,20 @@ class _AppShellState extends State<AppShell> {
           TrackerView(vm: vm),
           CalendarView(vm: vm),
           HistoryView(vm: vm),
+          MoreView(vm: vm),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'নতুন যোগ করুন',
-        onPressed: () => showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          builder: (_) => AddItemSheet(vm: vm),
-        ),
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: vm.tabIndex == 4
+          ? null
+          : FloatingActionButton(
+              tooltip: 'নতুন যোগ করুন',
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => AddItemSheet(vm: vm),
+              ),
+              child: const Icon(Icons.add),
+            ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: vm.tabIndex,
         onDestinationSelected: vm.setTab,
@@ -171,6 +175,11 @@ class _AppShellState extends State<AppShell> {
             icon: Icon(Icons.history_outlined),
             selectedIcon: Icon(Icons.history),
             label: 'ইতিহাস',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.apps_outlined),
+            selectedIcon: Icon(Icons.apps),
+            label: 'আরও',
           ),
         ],
       ),

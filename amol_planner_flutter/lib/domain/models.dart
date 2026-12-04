@@ -95,6 +95,70 @@ class CategoryGroup {
       );
 }
 
+class ZikrReminder {
+  ZikrReminder({
+    required this.id,
+    required this.title,
+    this.enabled = false,
+    this.intervalMin = 60,
+    this.stopFrom = '22:00',
+    this.stopTo = '05:00',
+    this.sound = 'darud_ar',
+    this.audioStream = 'notification',
+    this.displayMode = 'panel',
+  });
+
+  final String id;
+  String title;
+  bool enabled;
+  int intervalMin;
+  String? stopFrom;
+  String? stopTo;
+  String sound;
+  /// 'notification' or 'ring'
+  String audioStream;
+  /// 'panel' or 'popup'
+  String displayMode;
+
+  factory ZikrReminder.fromJson(Map<String, dynamic> m) => ZikrReminder(
+        id: (m['id'] ?? '').toString(),
+        title: (m['title'] ?? '').toString(),
+        enabled: m['enabled'] == true,
+        intervalMin: ((m['intervalMin'] as num?)?.toInt() ?? 60).clamp(5, 720),
+        stopFrom: m['stopFrom'] as String?,
+        stopTo: m['stopTo'] as String?,
+        sound: (m['sound']?.toString().isNotEmpty ?? false)
+            ? m['sound'].toString()
+            : 'darud_ar',
+        audioStream: m['audioStream'] == 'ring' ? 'ring' : 'notification',
+        displayMode: m['displayMode'] == 'popup' ? 'popup' : 'panel',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'enabled': enabled,
+        'intervalMin': intervalMin,
+        if (stopFrom != null && stopFrom!.isNotEmpty) 'stopFrom': stopFrom,
+        if (stopTo != null && stopTo!.isNotEmpty) 'stopTo': stopTo,
+        'sound': sound,
+        'audioStream': audioStream,
+        'displayMode': displayMode,
+      };
+
+  ZikrReminder clone() => ZikrReminder(
+        id: id,
+        title: title,
+        enabled: enabled,
+        intervalMin: intervalMin,
+        stopFrom: stopFrom,
+        stopTo: stopTo,
+        sound: sound,
+        audioStream: audioStream,
+        displayMode: displayMode,
+      );
+}
+
 class PlannerConfig {
   PlannerConfig({
     this.id = 0,
@@ -110,7 +174,9 @@ class PlannerConfig {
     this.dn = 1,
     this.ws = 6,
     List<CategoryGroup>? cats,
-  }) : cats = cats ?? buildDefaultCats();
+    List<ZikrReminder>? reminders,
+  })  : cats = cats ?? buildDefaultCats(),
+        reminders = reminders ?? buildDefaultReminders();
 
   int id;
   int ver;
@@ -125,6 +191,37 @@ class PlannerConfig {
   int dn;
   int ws;
   List<CategoryGroup> cats;
+  List<ZikrReminder> reminders;
+
+  static List<ZikrReminder> buildDefaultReminders() => [
+        ZikrReminder(
+          id: 'rem_darud',
+          title: 'দরুদ রিমাইন্ডার',
+          enabled: false,
+          intervalMin: 60,
+          stopFrom: '22:00',
+          stopTo: '05:00',
+          sound: 'darud_ar',
+        ),
+        ZikrReminder(
+          id: 'rem_istighfar',
+          title: 'ইস্তিগফার রিমাইন্ডার',
+          enabled: false,
+          intervalMin: 60,
+          stopFrom: '22:00',
+          stopTo: '05:00',
+          sound: 'darud_bn',
+        ),
+        ZikrReminder(
+          id: 'rem_tasbih',
+          title: 'তাসবীহ রিমাইন্ডার',
+          enabled: false,
+          intervalMin: 60,
+          stopFrom: '22:00',
+          stopTo: '05:00',
+          sound: 'darud_swa',
+        ),
+      ];
 
   static List<CategoryGroup> buildDefaultCats() {
     var i = 0;
@@ -141,8 +238,8 @@ class PlannerConfig {
   factory PlannerConfig.fromJson(Map<String, dynamic>? raw) {
     if (raw == null) return PlannerConfig();
     final def = PlannerConfig();
-    const validPgs = {'d', 'h', 'c', 'b', 't', 'i', 's'};
-    const validStart = {'d', 'h', 'c', 'b', 't', 'i', 's', 'last'};
+    const validPgs = {'d', 'h', 'c', 'b', 't', 'i', 's', 'm'};
+    const validStart = {'d', 'h', 'c', 'b', 't', 'i', 's', 'm', 'last'};
     final pgRaw = raw['pg']?.toString() ?? def.pg;
     final spRaw = raw['startPg']?.toString() ?? def.startPg;
     return PlannerConfig(
@@ -170,6 +267,12 @@ class PlannerConfig {
                   CategoryGroup.fromJson(Map<String, dynamic>.from(e as Map)))
               .toList()
           : def.cats,
+      reminders: (raw['reminders'] is List)
+          ? (raw['reminders'] as List)
+              .map((e) =>
+                  ZikrReminder.fromJson(Map<String, dynamic>.from(e as Map)))
+              .toList()
+          : def.reminders,
     );
   }
 
@@ -187,6 +290,7 @@ class PlannerConfig {
         'dn': dn,
         'ws': ws,
         'cats': cats.map((e) => e.toJson()).toList(),
+        'reminders': reminders.map((e) => e.toJson()).toList(),
       };
 }
 

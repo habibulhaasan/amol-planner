@@ -1,0 +1,554 @@
+import 'package:flutter/material.dart';
+
+import '../../../domain/constants.dart';
+import '../../../domain/models.dart';
+import '../../core/planner_vm.dart';
+
+class RemindersView extends StatelessWidget {
+  const RemindersView({super.key, required this.vm});
+
+  final PlannerViewModel vm;
+
+  String _formatInterval(int minutes) {
+    if (minutes < 60) return 'প্রতি ${toBnDigits(minutes)} মিনিট';
+    final h = minutes ~/ 60;
+    final m = minutes % 60;
+    if (m == 0) return 'প্রতি ${toBnDigits(h)} ঘণ্টা';
+    return 'প্রতি ${toBnDigits(h)} ঘণ্টা ${toBnDigits(m)} মি.';
+  }
+
+  Future<void> _openReminderEditor(
+    BuildContext context, {
+    ZikrReminder? existing,
+  }) async {
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    int intervalMin = existing?.intervalMin ?? 60;
+    final customMinCtrl = TextEditingController(text: '$intervalMin');
+    bool hasQuietRange =
+        existing == null || (existing.stopFrom != null && existing.stopTo != null);
+    String stopFrom = existing?.stopFrom ?? '22:00';
+    String stopTo = existing?.stopTo ?? '05:00';
+    String sound = existing?.sound ?? 'darud_ar';
+    String audioStream = existing?.audioStream ?? 'notification';
+    String displayMode = existing?.displayMode ?? 'panel';
+
+    TimeOfDay parseTod(String hhmm, TimeOfDay fallback) {
+      final parts = hhmm.split(':');
+      if (parts.length != 2) return fallback;
+      final h = int.tryParse(parts[0]);
+      final m = int.tryParse(parts[1]);
+      if (h == null || m == null) return fallback;
+      return TimeOfDay(hour: h.clamp(0, 23), minute: m.clamp(0, 59));
+    }
+
+    String fmtTod(TimeOfDay t) =>
+        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+    const presetIntervals = [15, 30, 45, 60, 120, 180];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final cs = Theme.of(ctx).colorScheme;
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          existing == null
+                              ? 'নতুন রিমাইন্ডার'
+                              : 'রিমাইন্ডার সম্পাদনা',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (existing != null)
+                        IconButton(
+                          tooltip: 'মুছুন',
+                          icon: Icon(Icons.delete_outline, color: cs.error),
+                          onPressed: () {
+                            vm.deleteReminder(existing.id);
+                            Navigator.pop(ctx);
+                          },
+                        ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: titleCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'রিমাইন্ডারের নাম',
+                            hintText: 'যেমন: দরুদ রিমাইন্ডার',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'কতক্ষণ পরপর মনে করিয়ে দেবে (বিরতি)',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: presetIntervals.map((mins) {
+                            final selected = intervalMin == mins;
+                            final label = mins < 60
+                                ? '${toBnDigits(mins)} মি.'
+                                : '${toBnDigits(mins ~/ 60)} ঘণ্টা';
+                            return ChoiceChip(
+                              label: Text(label),
+                              selected: selected,
+                              onSelected: (_) {
+                                setModalState(() {
+                                  intervalMin = mins;
+                                  customMinCtrl.text = '$mins';
+                                });
+                              },
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: customMinCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'কাস্টম বিরতি (মিনিট, সর্বনিম্ন ৫)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          onChanged: (val) {
+                            final parsed = int.tryParse(val.trim());
+                            if (parsed != null && parsed >= 5) {
+                              setModalState(() => intervalMin = parsed.clamp(5, 720));
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'নীরব সময়সীমা (বন্ধ থাকবে)',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            'এই সময়ের মধ্যে রিমাইন্ডার বাজবে না',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          value: hasQuietRange,
+                          onChanged: (v) =>
+                              setModalState(() => hasQuietRange = v),
+                        ),
+                        if (hasQuietRange)
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(Icons.bedtime_outlined,
+                                      size: 18),
+                                  label: Text('শুরু: ${formatTimeBn(stopFrom)}'),
+                                  onPressed: () async {
+                                    final picked = await showTimePicker(
+                                      context: ctx,
+                                      initialTime: parseTod(
+                                        stopFrom,
+                                        const TimeOfDay(hour: 22, minute: 0),
+                                      ),
+                                    );
+                                    if (picked != null) {
+                                      setModalState(
+                                          () => stopFrom = fmtTod(picked));
+                                    }
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(Icons.wb_sunny_outlined,
+                                      size: 18),
+                                  label: Text('শেষ: ${formatTimeBn(stopTo)}'),
+                                  onPressed: () async {
+                                    final picked = await showTimePicker(
+                                      context: ctx,
+                                      initialTime: parseTod(
+                                        stopTo,
+                                        const TimeOfDay(hour: 5, minute: 0),
+                                      ),
+                                    );
+                                    if (picked != null) {
+                                      setModalState(
+                                          () => stopTo = fmtTod(picked));
+                                    }
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        const SizedBox(height: 16),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'রিমাইন্ডার সাউন্ড',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () async {
+                                final name = titleCtrl.text.trim().isEmpty
+                                    ? 'রিমাইন্ডার'
+                                    : titleCtrl.text.trim();
+                                await vm.testReminderNotification(
+                                  title: name,
+                                  soundId: sound,
+                                  audioStream: audioStream,
+                                  displayMode: displayMode,
+                                );
+                              },
+                              icon: const Icon(Icons.volume_up_outlined,
+                                  size: 18),
+                              label: const Text('সাউন্ড টেস্ট'),
+                            ),
+                          ],
+                        ),
+                        DropdownButtonFormField<String>(
+                          initialValue:
+                              reminderSoundPresets.any((s) => s.id == sound)
+                                  ? sound
+                                  : 'darud_ar',
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                          items: reminderSoundPresets
+                              .map(
+                                (s) => DropdownMenuItem<String>(
+                                  value: s.id,
+                                  child: Text(s.label),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) {
+                            if (v != null) setModalState(() => sound = v);
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'কোন ভলিউমে সাউন্ড বাজবে',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment<String>(
+                              value: 'notification',
+                              icon: Icon(Icons.notifications_outlined, size: 16),
+                              label: Text('নোটিফিকেশন'),
+                            ),
+                            ButtonSegment<String>(
+                              value: 'ring',
+                              icon: Icon(Icons.ring_volume_outlined, size: 16),
+                              label: Text('রিং সাউন্ড'),
+                            ),
+                          ],
+                          selected: {audioStream},
+                          onSelectionChanged: (sel) {
+                            if (sel.isNotEmpty) {
+                              setModalState(() => audioStream = sel.first);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'রিমাইন্ডার দেখানোর ধরন',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        SegmentedButton<String>(
+                          segments: const [
+                            ButtonSegment<String>(
+                              value: 'panel',
+                              icon: Icon(Icons.view_agenda_outlined, size: 16),
+                              label: Text('নোটিফিকেশন প্যানেল'),
+                            ),
+                            ButtonSegment<String>(
+                              value: 'popup',
+                              icon: Icon(Icons.open_in_new, size: 16),
+                              label: Text('স্ক্রিন পপআপ'),
+                            ),
+                          ],
+                          selected: {displayMode},
+                          onSelectionChanged: (sel) {
+                            if (sel.isNotEmpty) {
+                              setModalState(() => displayMode = sel.first);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          displayMode == 'popup'
+                              ? 'ফোন চালু থাকলে পপআপ এবং ঘুমে থাকলে স্ক্রিনের ওপর দেখাবে।'
+                              : 'শুধু নোটিফিকেশন প্যানেলে দেখাবে (ব্যাটারি সাশ্রয়ী)।',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () {
+                        final title = titleCtrl.text.trim();
+                        if (title.isEmpty) return;
+                        final parsedCustom =
+                            int.tryParse(customMinCtrl.text.trim());
+                        final finalMin =
+                            (parsedCustom != null && parsedCustom >= 5)
+                                ? parsedCustom.clamp(5, 720)
+                                : intervalMin;
+
+                        if (existing == null) {
+                          vm.addReminder(
+                            title: title,
+                            intervalMin: finalMin,
+                            stopFrom: hasQuietRange ? stopFrom : null,
+                            stopTo: hasQuietRange ? stopTo : null,
+                            sound: sound,
+                            audioStream: audioStream,
+                            displayMode: displayMode,
+                          );
+                        } else {
+                          vm.updateReminder(
+                            existing.id,
+                            title: title,
+                            intervalMin: finalMin,
+                            stopFrom: hasQuietRange ? stopFrom : null,
+                            stopTo: hasQuietRange ? stopTo : null,
+                            clearStopRange: !hasQuietRange,
+                            sound: sound,
+                            audioStream: audioStream,
+                            displayMode: displayMode,
+                          );
+                        }
+                        Navigator.pop(ctx);
+                      },
+                      child: Text(
+                        existing == null ? 'যোগ করুন' : 'সংরক্ষণ করুন',
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final reminders = vm.cfg.reminders;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('রিমাইন্ডার'),
+        actions: [
+          IconButton(
+            tooltip: 'নতুন রিমাইন্ডার',
+            icon: const Icon(Icons.add),
+            onPressed: () => _openReminderEditor(context),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openReminderEditor(context),
+        icon: const Icon(Icons.add),
+        label: const Text('নতুন রিমাইন্ডার'),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 92),
+        children: [
+          if (!vm.cfg.ntf)
+            Card(
+              color: cs.errorContainer,
+              margin: const EdgeInsets.only(bottom: 12),
+              child: ListTile(
+                leading: Icon(Icons.notifications_off, color: cs.onErrorContainer),
+                title: Text(
+                  'নোটিফিকেশন সেটিংস থেকে বন্ধ আছে',
+                  style: TextStyle(
+                    color: cs.onErrorContainer,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+                subtitle: Text(
+                  'রিমাইন্ডার পেতে সেটিংস থেকে নোটিফিকেশন চালু করুন।',
+                  style: TextStyle(color: cs.onErrorContainer, fontSize: 12),
+                ),
+              ),
+            ),
+          for (final r in reminders)
+            Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _openReminderEditor(context, existing: r),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            r.enabled
+                                ? Icons.notifications_active
+                                : Icons.notifications_none,
+                            color: r.enabled ? cs.primary : cs.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              r.title,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Switch(
+                            value: r.enabled,
+                            onChanged: (v) =>
+                                vm.updateReminder(r.id, enabled: v),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          _InfoChip(
+                            icon: Icons.timer_outlined,
+                            label: _formatInterval(r.intervalMin),
+                          ),
+                          if (r.stopFrom != null && r.stopTo != null)
+                            _InfoChip(
+                              icon: Icons.bedtime_outlined,
+                              label:
+                                  'বন্ধ: ${formatTimeBn(r.stopFrom)} - ${formatTimeBn(r.stopTo)}',
+                            ),
+                          _InfoChip(
+                            icon: Icons.music_note_outlined,
+                            label: reminderSoundLabel(r.sound),
+                          ),
+                          _InfoChip(
+                            icon: r.audioStream == 'ring'
+                                ? Icons.ring_volume_outlined
+                                : Icons.notifications_outlined,
+                            label: r.audioStream == 'ring'
+                                ? 'রিং সাউন্ড'
+                                : 'নোটিফিকেশন সাউন্ড',
+                          ),
+                          _InfoChip(
+                            icon: r.displayMode == 'popup'
+                                ? Icons.open_in_new
+                                : Icons.view_agenda_outlined,
+                            label: r.displayMode == 'popup'
+                                ? 'স্ক্রিন পপআপ'
+                                : 'প্যানেল',
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoChip extends StatelessWidget {
+  const _InfoChip({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: cs.onSurfaceVariant),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}

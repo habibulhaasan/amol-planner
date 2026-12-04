@@ -29,7 +29,7 @@ class PlannerViewModel extends ChangeNotifier {
   bool online = true;
   ThemeMode themeMode = ThemeMode.system;
 
-  // Minimal 4-tab navigation index: 0=d, 1=h, 2=c, 3=t
+  // 5-tab navigation index: 0=d, 1=h, 2=c, 3=t, 4=m
   int tabIndex = 0;
   DateTime selectedDaily = DateTime.now();
   int viewYear = DateTime.now().year;
@@ -82,13 +82,14 @@ class PlannerViewModel extends ChangeNotifier {
       'h' => 1,
       'c' => 2,
       't' => 3,
+      'm' => 4,
       _ => 0,
     };
   }
 
   void setTab(int idx) {
-    tabIndex = idx.clamp(0, 3);
-    const keys = ['d', 'h', 'c', 't'];
+    tabIndex = idx.clamp(0, 4);
+    const keys = ['d', 'h', 'c', 't', 'm'];
     final uid = user?.uid;
     if (uid != null) {
       _repo.updateConfig(uid, (c) => c.pg = keys[tabIndex]);
@@ -440,7 +441,97 @@ class PlannerViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void addReminder({
+    required String title,
+    int intervalMin = 60,
+    String? stopFrom = '22:00',
+    String? stopTo = '05:00',
+    String sound = 'darud_ar',
+    String audioStream = 'notification',
+    String displayMode = 'panel',
+    bool enabled = true,
+  }) {
+    final uid = user?.uid;
+    final clean = title.trim();
+    if (uid == null || clean.isEmpty) return;
+    _repo.updateConfig(uid, (c) {
+      c.reminders.add(
+        ZikrReminder(
+          id: newUid(),
+          title: clean,
+          enabled: enabled,
+          intervalMin: intervalMin.clamp(5, 720),
+          stopFrom: stopFrom,
+          stopTo: stopTo,
+          sound: sound,
+          audioStream: audioStream,
+          displayMode: displayMode,
+        ),
+      );
+    });
+    notifyListeners();
+  }
+
+  void updateReminder(
+    String id, {
+    String? title,
+    bool? enabled,
+    int? intervalMin,
+    String? stopFrom,
+    String? stopTo,
+    bool clearStopRange = false,
+    String? sound,
+    String? audioStream,
+    String? displayMode,
+  }) {
+    final uid = user?.uid;
+    if (uid == null) return;
+    _repo.updateConfig(uid, (c) {
+      for (final r in c.reminders) {
+        if (r.id == id) {
+          if (title != null && title.trim().isNotEmpty) r.title = title.trim();
+          if (enabled != null) r.enabled = enabled;
+          if (intervalMin != null) r.intervalMin = intervalMin.clamp(5, 720);
+          if (clearStopRange) {
+            r.stopFrom = null;
+            r.stopTo = null;
+          } else {
+            if (stopFrom != null) r.stopFrom = stopFrom;
+            if (stopTo != null) r.stopTo = stopTo;
+          }
+          if (sound != null) r.sound = sound;
+          if (audioStream != null) r.audioStream = audioStream;
+          if (displayMode != null) r.displayMode = displayMode;
+          break;
+        }
+      }
+    });
+    notifyListeners();
+  }
+
+  void deleteReminder(String id) {
+    final uid = user?.uid;
+    if (uid == null) return;
+    _repo.updateConfig(uid, (c) {
+      c.reminders.removeWhere((r) => r.id == id);
+    });
+    notifyListeners();
+  }
+
   Future<bool> requestNotificationPermission() => _ntf.requestPermission();
+
+  Future<void> testReminderNotification({
+    required String title,
+    required String soundId,
+    String audioStream = 'notification',
+    String displayMode = 'panel',
+  }) =>
+      _ntf.testReminderNotification(
+        title: title,
+        soundId: soundId,
+        audioStream: audioStream,
+        displayMode: displayMode,
+      );
 
   Future<void> signInEmail(String email, String pass) =>
       _auth.signInWithEmail(email, pass);

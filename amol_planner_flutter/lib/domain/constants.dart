@@ -107,3 +107,23 @@ Color parseHexColor(String hex) {
   }
   return const Color(0xFF1F6F54);
 }
+
+class ReminderSoundPreset {
+  const ReminderSoundPreset({required this.id, required this.label});
+  final String id;
+  final String label;
+}
+
+const List<ReminderSoundPreset> reminderSoundPresets = [
+  ReminderSoundPreset(id: 'darud_ar', label: 'দরুদ ধ্বনি (আরবি)'),
+  ReminderSoundPreset(id: 'darud_bn', label: 'দরুদ ধ্বনি (বাংলা)'),
+  ReminderSoundPreset(id: 'darud_swa', label: 'মৃদু তাসবীহ সুর'),
+  ReminderSoundPreset(id: 'default', label: 'ডিফল্ট নোটিফিকেশন সাউন্ড'),
+];
+
+String reminderSoundLabel(String id) {
+  for (final s in reminderSoundPresets) {
+    if (s.id == id) return s.label;
+  }
+  return 'ডিফল্ট নোটিফিকেশন সাউন্ড';
+}
