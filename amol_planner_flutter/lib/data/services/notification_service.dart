@@ -1,3 +1,6 @@
+import 'dart:developer' as developer;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
@@ -6,25 +9,208 @@ import 'package:timezone/timezone.dart' as tz;
 import '../../domain/constants.dart';
 import '../../domain/models.dart';
 
-class NotificationService {
-  static const MethodChannel _audioChannel =
-      MethodChannel('com.amolplanner.hasan/audio');
+class NotificationSyncResult {
+  const NotificationSyncResult({
+    required this.notificationsEnabled,
+    required this.exactAlarmsPermitted,
+    required this.usedInexactFallback,
+    required this.scheduledCount,
+    required this.failedCount,
+    required this.errors,
+  });
 
-  final FlutterLocalNotificationsPlugin _plugin =
-      FlutterLocalNotificationsPlugin();
-  bool _initialized = false;
+  final bool notificationsEnabled;
+  final bool exactAlarmsPermitted;
+  final bool usedInexactFallback;
+  final int scheduledCount;
+  final int failedCount;
+  final List<String> errors;
 
-  Future<void> init() async {
-    if (_initialized) return;
-    tz.initializeTimeZones();
-    _configureLocalTimezone();
+  bool get isExactAndComplete =>
+      notificationsEnabled && exactAlarmsPermitted && failedCount == 0;
+}
+
+abstract class NotificationBackend {
+  Future<void> initialize();
+  Future<String?> getLocalTimezone();
+  Future<bool> areNotificationsEnabled();
+  Future<bool> requestNotificationsPermission();
+  Future<bool> canScheduleExactNotifications();
+  Future<bool> requestExactAlarmsPermission();
+  Future<void> createNotificationChannel(AndroidNotificationChannel channel);
+  Future<void> cancelAll();
+  Future<void> zonedSchedule({
+    required int id,
+    required String? title,
+    required String? body,
+    required tz.TZDateTime scheduledDate,
+    required NotificationDetails notificationDetails,
+    required AndroidScheduleMode androidScheduleMode,
+    DateTimeComponents? matchDateTimeComponents,
+    String? payload,
+  });
+  Future<void> show({
+    required int id,
+    required String? title,
+    required String? body,
+    required NotificationDetails notificationDetails,
+  });
+  Future<List<PendingNotificationRequest>> pendingNotificationRequests();
+  Future<void> playPresetSound(String soundId, String audioStream);
+}
+
+class _FlutterNotificationBackend implements NotificationBackend {
+  _FlutterNotificationBackend(this._plugin, this._audioChannel);
+
+  final FlutterLocalNotificationsPlugin _plugin;
+  final MethodChannel _audioChannel;
+
+  AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+
+  @override
+  Future<void> initialize() async {
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
     const settings = InitializationSettings(android: android);
     await _plugin.initialize(settings);
+  }
+
+  @override
+  Future<String?> getLocalTimezone() async {
+    try {
+      return await _audioChannel.invokeMethod<String>('getLocalTimezone');
+    } catch (e, st) {
+      developer.log(
+        'Failed to query native device timezone',
+        name: 'NotificationService',
+        error: e,
+        stackTrace: st,
+      );
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> areNotificationsEnabled() async {
+    return await _android?.areNotificationsEnabled() ?? true;
+  }
+
+  @override
+  Future<bool> requestNotificationsPermission() async {
+    return await _android?.requestNotificationsPermission() ?? true;
+  }
+
+  @override
+  Future<bool> canScheduleExactNotifications() async {
+    return await _android?.canScheduleExactNotifications() ?? true;
+  }
+
+  @override
+  Future<bool> requestExactAlarmsPermission() async {
+    return await _android?.requestExactAlarmsPermission() ?? false;
+  }
+
+  @override
+  Future<void> createNotificationChannel(
+    AndroidNotificationChannel channel,
+  ) async {
+    await _android?.createNotificationChannel(channel);
+  }
+
+  @override
+  Future<void> cancelAll() => _plugin.cancelAll();
+
+  @override
+  Future<void> zonedSchedule({
+    required int id,
+    required String? title,
+    required String? body,
+    required tz.TZDateTime scheduledDate,
+    required NotificationDetails notificationDetails,
+    required AndroidScheduleMode androidScheduleMode,
+    DateTimeComponents? matchDateTimeComponents,
+    String? payload,
+  }) {
+    return _plugin.zonedSchedule(
+      id,
+      title,
+      body,
+      scheduledDate,
+      notificationDetails,
+      androidScheduleMode: androidScheduleMode,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+      matchDateTimeComponents: matchDateTimeComponents,
+      payload: payload,
+    );
+  }
+
+  @override
+  Future<void> show({
+    required int id,
+    required String? title,
+    required String? body,
+    required NotificationDetails notificationDetails,
+  }) {
+    return _plugin.show(id, title, body, notificationDetails);
+  }
+
+  @override
+  Future<List<PendingNotificationRequest>> pendingNotificationRequests() =>
+      _plugin.pendingNotificationRequests();
+
+  @override
+  Future<void> playPresetSound(String soundId, String audioStream) async {
+    await _audioChannel.invokeMethod<void>('playSound', {
+      'soundId': soundId,
+      'audioStream': audioStream,
+    });
+  }
+}
+
+class NotificationService {
+  NotificationService({NotificationBackend? backend})
+      : _backend = backend ??
+            _FlutterNotificationBackend(
+              FlutterLocalNotificationsPlugin(),
+              const MethodChannel('com.amolplanner.hasan/audio'),
+            );
+
+  final NotificationBackend _backend;
+  bool _initialized = false;
+  static bool _tzInitialized = false;
+
+  NotificationSyncResult? lastSyncResult;
+
+  static void _ensureTzDatabase() {
+    if (_tzInitialized) return;
+    tz.initializeTimeZones();
+    _tzInitialized = true;
+  }
+
+  Future<void> init() async {
+    if (_initialized) return;
+    _ensureTzDatabase();
+    final nativeTz = await _backend.getLocalTimezone();
+    configureLocalTimezone(ianaId: nativeTz);
+    await _backend.initialize();
     _initialized = true;
   }
 
-  void _configureLocalTimezone() {
+  /// Configures [tz.local] from [ianaId] when valid, otherwise falls back to
+  /// matching the current system offset.
+  @visibleForTesting
+  void configureLocalTimezone({String? ianaId}) {
+    _ensureTzDatabase();
+    if (ianaId != null && ianaId.isNotEmpty) {
+      try {
+        tz.setLocalLocation(tz.getLocation(ianaId));
+        return;
+      } catch (e, st) {
+        _logError('Unknown IANA timezone "$ianaId", falling back to offset', e, st);
+      }
+    }
     final offsetMs = DateTime.now().timeZoneOffset.inMilliseconds;
     final match = tz.timeZoneDatabase.locations.values.firstWhere(
       (loc) => loc.currentTimeZone.offset == offsetMs,
@@ -35,35 +221,111 @@ class NotificationService {
 
   Future<bool> areNotificationsEnabled() async {
     await init();
-    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    return await androidImpl?.areNotificationsEnabled() ?? true;
-  }
-
-  Future<bool> requestPermission() async {
-    await init();
-    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
-    final granted = await androidImpl?.requestNotificationsPermission() ?? true;
     try {
-      await androidImpl?.requestExactAlarmsPermission();
-    } catch (_) {}
-    return granted;
+      return await _backend.areNotificationsEnabled();
+    } catch (e, st) {
+      _logError('Failed checking notification permission', e, st);
+      return false;
+    }
   }
 
-  Future<void> syncScheduledTasks({
+  Future<bool> requestNotificationPermission() async {
+    await init();
+    try {
+      return await _backend.requestNotificationsPermission();
+    } catch (e, st) {
+      _logError('Failed requesting notification permission', e, st);
+      return false;
+    }
+  }
+
+  Future<bool> canScheduleExactNotifications() async {
+    await init();
+    try {
+      return await _backend.canScheduleExactNotifications();
+    } catch (e, st) {
+      _logError('Failed checking exact-alarm permission', e, st);
+      return false;
+    }
+  }
+
+  Future<bool> requestExactAlarmsPermission() async {
+    await init();
+    try {
+      final granted = await _backend.requestExactAlarmsPermission();
+      return granted || await _backend.canScheduleExactNotifications();
+    } catch (e, st) {
+      _logError('Failed requesting exact-alarm permission', e, st);
+      return false;
+    }
+  }
+
+  /// Legacy combined helper kept for callers expecting a single call,
+  /// while keeping notification & exact-alarm checks separate underneath.
+  Future<bool> requestPermission() async {
+    return requestNotificationPermission();
+  }
+
+  Future<NotificationSyncResult> syncScheduledTasks({
     required bool enabled,
     required PlannerConfig config,
     required Map<String, CalState> calendar,
+    DateTime? nowOverride,
   }) async {
     await init();
-    await _plugin.cancelAll();
-    if (!enabled) return;
+    final errors = <String>[];
+
+    try {
+      await _backend.cancelAll();
+    } catch (e, st) {
+      _logError('Failed cancelling scheduled notifications', e, st);
+      errors.add('cancelAll failed: $e');
+    }
+
+    if (!enabled) {
+      final result = NotificationSyncResult(
+        notificationsEnabled: false,
+        exactAlarmsPermitted: await canScheduleExactNotifications(),
+        usedInexactFallback: false,
+        scheduledCount: 0,
+        failedCount: errors.length,
+        errors: errors,
+      );
+      lastSyncResult = result;
+      return result;
+    }
 
     final hasPerm = await areNotificationsEnabled();
-    if (!hasPerm) return;
+    if (!hasPerm) {
+      const msg = 'Notification permission denied; skipping scheduling.';
+      _logWarning(msg);
+      errors.add(msg);
+      final result = NotificationSyncResult(
+        notificationsEnabled: false,
+        exactAlarmsPermitted: await canScheduleExactNotifications(),
+        usedInexactFallback: false,
+        scheduledCount: 0,
+        failedCount: 0,
+        errors: errors,
+      );
+      lastSyncResult = result;
+      return result;
+    }
 
-    final now = DateTime.now();
+    final exactPermitted = await canScheduleExactNotifications();
+    final scheduleMode = exactPermitted
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle;
+    final usedInexactFallback = !exactPermitted;
+
+    if (!exactPermitted) {
+      const msg =
+          'Exact alarm permission denied; falling back to inexact scheduling (reminders may be delayed).';
+      _logWarning(msg);
+      errors.add(msg);
+    }
+
+    final now = nowOverride ?? DateTime.now();
     const taskDetails = NotificationDetails(
       android: AndroidNotificationDetails(
         'amol_calendar_tasks',
@@ -74,9 +336,12 @@ class NotificationService {
       ),
     );
 
-    var notifId = 100;
+    var scheduledCount = 0;
+    var failedCount = 0;
 
-    // 1. Timed Calendar Tasks
+    // 1. Timed Calendar Tasks: IDs 100..299
+    var calId = 100;
+    calOuter:
     for (final entry in calendar.entries) {
       final parts = entry.key.split('-');
       if (parts.length != 2) continue;
@@ -88,117 +353,147 @@ class NotificationService {
         final d = int.tryParse(dayEntry.key);
         if (d == null) continue;
         for (final task in dayEntry.value) {
+          if (calId > 299) break calOuter;
           if (task.d || task.ntf == false) continue;
           final tm = task.tm;
           if (tm == null || !RegExp(r'^\d{2}:\d{2}$').hasMatch(tm)) continue;
           final tParts = tm.split(':').map(int.parse).toList();
           final scheduled = DateTime(y, m0 + 1, d, tParts[0], tParts[1]);
-          if (scheduled.isBefore(now)) continue;
+          if (!scheduled.isAfter(now)) continue;
 
           try {
-            await _plugin.zonedSchedule(
-              notifId++,
-              'Amol Planner · ক্যালেন্ডারের কাজ',
-              task.t,
-              tz.TZDateTime.from(scheduled, tz.local),
-              taskDetails,
-              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-              uiLocalNotificationDateInterpretation:
-                  UILocalNotificationDateInterpretation.absoluteTime,
+            await _backend.zonedSchedule(
+              id: calId++,
+              title: 'Amol Planner · ক্যালেন্ডারের কাজ',
+              body: task.t,
+              scheduledDate: tz.TZDateTime.from(scheduled, tz.local),
+              notificationDetails: taskDetails,
+              androidScheduleMode: scheduleMode,
             );
-          } catch (_) {}
-          if (notifId > 220) return;
+            scheduledCount++;
+          } catch (e, st) {
+            failedCount++;
+            _logError('Failed scheduling calendar task "${task.t}"', e, st);
+            errors.add('calendar(${task.t}): $e');
+          }
         }
       }
     }
 
-    // 2. Category Recurring Reminders
+    // 2. Category Recurring Reminders: IDs 300..399
+    var catId = 300;
     for (final cat in config.cats) {
+      if (catId > 399) break;
       if (cat.ntf != true || cat.tm == null) continue;
       if (!RegExp(r'^\d{2}:\d{2}$').hasMatch(cat.tm!)) continue;
       final tParts = cat.tm!.split(':').map(int.parse).toList();
       var next = DateTime(now.year, now.month, now.day, tParts[0], tParts[1]);
-      if (next.isBefore(now)) next = next.add(const Duration(days: 1));
+      if (!next.isAfter(now)) next = next.add(const Duration(days: 1));
       try {
-        await _plugin.zonedSchedule(
-          notifId++,
-          'Amol Planner · ${cat.n}',
-          '${cat.n} ক্যাটাগরির আমলগুলো সম্পন্ন করুন',
-          tz.TZDateTime.from(next, tz.local),
-          taskDetails,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          uiLocalNotificationDateInterpretation:
-              UILocalNotificationDateInterpretation.absoluteTime,
+        await _backend.zonedSchedule(
+          id: catId++,
+          title: 'Amol Planner · ${cat.n}',
+          body: '${cat.n} ক্যাটাগরির আমলগুলো সম্পন্ন করুন',
+          scheduledDate: tz.TZDateTime.from(next, tz.local),
+          notificationDetails: taskDetails,
+          androidScheduleMode: scheduleMode,
           matchDateTimeComponents: DateTimeComponents.time,
         );
-      } catch (_) {}
+        scheduledCount++;
+      } catch (e, st) {
+        failedCount++;
+        _logError('Failed scheduling category "${cat.n}"', e, st);
+        errors.add('category(${cat.n}): $e');
+      }
     }
 
-    // 3. Individual Habit Recurring Reminders
+    // 3. Individual Habit Recurring Reminders: IDs 400..599
+    var habitId = 400;
+    habitOuter:
     for (final cat in config.cats) {
       for (final h in cat.h) {
+        if (habitId > 599) break habitOuter;
         if (h.ntf != true || h.tm == null) continue;
         if (!RegExp(r'^\d{2}:\d{2}$').hasMatch(h.tm!)) continue;
         final tParts = h.tm!.split(':').map(int.parse).toList();
         var next = DateTime(now.year, now.month, now.day, tParts[0], tParts[1]);
-        if (next.isBefore(now)) next = next.add(const Duration(days: 1));
+        if (!next.isAfter(now)) next = next.add(const Duration(days: 1));
         try {
-          await _plugin.zonedSchedule(
-            notifId++,
-            'Amol Planner · ${cat.n}',
-            h.n,
-            tz.TZDateTime.from(next, tz.local),
-            taskDetails,
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-            uiLocalNotificationDateInterpretation:
-                UILocalNotificationDateInterpretation.absoluteTime,
+          await _backend.zonedSchedule(
+            id: habitId++,
+            title: 'Amol Planner · ${cat.n}',
+            body: h.n,
+            scheduledDate: tz.TZDateTime.from(next, tz.local),
+            notificationDetails: taskDetails,
+            androidScheduleMode: scheduleMode,
             matchDateTimeComponents: DateTimeComponents.time,
           );
-        } catch (_) {}
-        if (notifId > 300) break;
+          scheduledCount++;
+        } catch (e, st) {
+          failedCount++;
+          _logError('Failed scheduling habit "${h.n}"', e, st);
+          errors.add('habit(${h.n}): $e');
+        }
       }
     }
 
-    // 4. Dedicated Zikr / Custom Interval Reminders (24h horizon, inexact for battery efficiency)
-    var zikrNotifId = 400;
+    // 4. Dedicated Zikr / Custom Interval Reminders: IDs 600..999
+    // Strictly schedules future slots (> now) over a 24h horizon, skipping quiet hours.
+    var zikrNotifId = 600;
     final horizon = now.add(const Duration(hours: 24));
     for (final r in config.reminders) {
-      if (!r.enabled) continue;
+      if (!r.enabled || zikrNotifId > 999) continue;
       final details = await _ensureReminderDetails(
         soundId: r.sound,
         audioStream: r.audioStream,
         displayMode: r.displayMode,
+        errors: errors,
       );
       final step = Duration(minutes: r.intervalMin.clamp(5, 720));
       var slot = now.add(step);
       var countForReminder = 0;
       while (slot.isBefore(horizon) &&
           countForReminder < 24 &&
-          zikrNotifId <= 520) {
-        if (!_isInQuietRange(slot, r.stopFrom, r.stopTo)) {
+          zikrNotifId <= 999) {
+        if (slot.isAfter(now) && !isInQuietRange(slot, r.stopFrom, r.stopTo)) {
           try {
-            await _plugin.zonedSchedule(
-              zikrNotifId++,
-              'Amol Planner · ${r.title}',
-              'এখন ${r.title}-এর সময় হয়েছে',
-              tz.TZDateTime.from(slot, tz.local),
-              details,
-              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-              uiLocalNotificationDateInterpretation:
-                  UILocalNotificationDateInterpretation.absoluteTime,
+            await _backend.zonedSchedule(
+              id: zikrNotifId++,
+              title: 'Amol Planner · ${r.title}',
+              body: 'এখন ${r.title}-এর সময় হয়েছে',
+              scheduledDate: tz.TZDateTime.from(slot, tz.local),
+              notificationDetails: details,
+              androidScheduleMode: scheduleMode,
             );
+            scheduledCount++;
             countForReminder++;
-          } catch (_) {}
+          } catch (e, st) {
+            failedCount++;
+            _logError('Failed scheduling zikr reminder "${r.title}"', e, st);
+            errors.add('zikr(${r.title}): $e');
+          }
         }
         slot = slot.add(step);
       }
     }
+
+    final result = NotificationSyncResult(
+      notificationsEnabled: true,
+      exactAlarmsPermitted: exactPermitted,
+      usedInexactFallback: usedInexactFallback,
+      scheduledCount: scheduledCount,
+      failedCount: failedCount,
+      errors: errors,
+    );
+    lastSyncResult = result;
+    return result;
   }
 
   Future<NotificationDetails> _ensureReminderDetails({
     required String soundId,
     required String audioStream,
     required String displayMode,
+    List<String>? errors,
   }) async {
     final isPreset = soundId == 'darud_ar' ||
         soundId == 'darud_bn' ||
@@ -215,10 +510,8 @@ class NotificationService {
     final sound = isPreset ? RawResourceAndroidNotificationSound(soundId) : null;
     final importance = isPopup ? Importance.max : Importance.defaultImportance;
 
-    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
     try {
-      await androidImpl?.createNotificationChannel(
+      await _backend.createNotificationChannel(
         AndroidNotificationChannel(
           channelId,
           channelName,
@@ -229,7 +522,10 @@ class NotificationService {
           audioAttributesUsage: usage,
         ),
       );
-    } catch (_) {}
+    } catch (e, st) {
+      _logError('Failed creating notification channel "$channelId"', e, st);
+      errors?.add('channel($channelId): $e');
+    }
 
     return NotificationDetails(
       android: AndroidNotificationDetails(
@@ -257,20 +553,98 @@ class NotificationService {
     String displayMode = 'panel',
   }) async {
     try {
-      await _audioChannel.invokeMethod<void>('playSound', {
-        'soundId': soundId,
-        'audioStream': audioStream,
-      });
-    } catch (_) {}
+      await _backend.playPresetSound(soundId, audioStream);
+    } catch (e, st) {
+      _logError('Failed playing sound preview "$soundId"', e, st);
+    }
   }
 
-  int? _parseMinutes(String? hhmm) {
+  /// Debug helper: schedules a single notification [delay] (1-2 minutes) from now
+  /// using exact mode when permitted (or reporting inexact fallback when denied).
+  Future<NotificationSyncResult> scheduleDebugNotification({
+    Duration delay = const Duration(minutes: 1),
+    String soundId = 'darud_ar',
+    String audioStream = 'notification',
+    String displayMode = 'panel',
+    DateTime? nowOverride,
+  }) async {
+    await init();
+    final errors = <String>[];
+    final hasPerm = await areNotificationsEnabled();
+    final exactPermitted = await canScheduleExactNotifications();
+    if (!hasPerm) {
+      const msg = 'Notification permission denied for debug notification.';
+      _logWarning(msg);
+      errors.add(msg);
+      return NotificationSyncResult(
+        notificationsEnabled: false,
+        exactAlarmsPermitted: exactPermitted,
+        usedInexactFallback: false,
+        scheduledCount: 0,
+        failedCount: 0,
+        errors: errors,
+      );
+    }
+
+    final mode = exactPermitted
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle;
+    if (!exactPermitted) {
+      const msg =
+          'Exact alarm permission denied; debug notification scheduled inexactly and may be delayed.';
+      _logWarning(msg);
+      errors.add(msg);
+    }
+
+    final details = await _ensureReminderDetails(
+      soundId: soundId,
+      audioStream: audioStream,
+      displayMode: displayMode,
+      errors: errors,
+    );
+    final target = (nowOverride ?? DateTime.now()).add(delay);
+    var failedCount = 0;
+    var scheduledCount = 0;
+    try {
+      await _backend.zonedSchedule(
+        id: 1000,
+        title: 'Amol Planner · টেস্ট রিমাইন্ডার',
+        body: 'নির্ধারিত ${delay.inMinutes} মিনিট পরের টেস্ট নোটিফিকেশন',
+        scheduledDate: tz.TZDateTime.from(target, tz.local),
+        notificationDetails: details,
+        androidScheduleMode: mode,
+      );
+      scheduledCount = 1;
+    } catch (e, st) {
+      failedCount = 1;
+      _logError('Failed scheduling debug notification', e, st);
+      errors.add('debug: $e');
+    }
+
+    return NotificationSyncResult(
+      notificationsEnabled: true,
+      exactAlarmsPermitted: exactPermitted,
+      usedInexactFallback: !exactPermitted,
+      scheduledCount: scheduledCount,
+      failedCount: failedCount,
+      errors: errors,
+    );
+  }
+
+  Future<List<PendingNotificationRequest>> getPendingNotifications() async {
+    await init();
+    return _backend.pendingNotificationRequests();
+  }
+
+  static int? _parseMinutes(String? hhmm) {
     if (hhmm == null || !RegExp(r'^\d{2}:\d{2}$').hasMatch(hhmm)) return null;
     final parts = hhmm.split(':').map(int.parse).toList();
     return parts[0] * 60 + parts[1];
   }
 
-  bool _isInQuietRange(DateTime dt, String? from, String? to) {
+  /// Returns true when [dt] falls inside [from]..[to) quiet hours.
+  /// Supports both same-day (e.g. 13:00-15:00) and overnight (e.g. 22:00-05:00).
+  static bool isInQuietRange(DateTime dt, String? from, String? to) {
     final f = _parseMinutes(from);
     final t = _parseMinutes(to);
     if (f == null || t == null || f == t) return false;
@@ -279,5 +653,21 @@ class NotificationService {
       return m >= f && m < t;
     }
     return m >= f || m < t;
+  }
+
+  static void _logWarning(String message) {
+    developer.log(message, name: 'NotificationService', level: 900);
+    debugPrint('[NotificationService] WARN: $message');
+  }
+
+  static void _logError(String message, Object error, StackTrace stackTrace) {
+    developer.log(
+      message,
+      name: 'NotificationService',
+      level: 1000,
+      error: error,
+      stackTrace: stackTrace,
+    );
+    debugPrint('[NotificationService] ERROR: $message ($error)');
   }
 }

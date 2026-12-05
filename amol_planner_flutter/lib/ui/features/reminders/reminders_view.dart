@@ -395,6 +395,66 @@ class RemindersView extends StatelessWidget {
     );
   }
 
+  Future<void> _showDebugScheduleDialog(BuildContext context) async {
+    final res = await vm.scheduleDebugNotification(
+      delay: const Duration(minutes: 1),
+    );
+    final pending = await vm.getPendingNotifications();
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('সিডিউল ডিবাগ ও পেন্ডিং'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                res.isExactAndComplete
+                    ? '১ মিনিট পরের টেস্ট নোটিফিকেশন Exact মোডে সিডিউল হয়েছে।'
+                    : res.usedInexactFallback
+                        ? 'সতর্কতা: Exact Alarm অনুমতি না থাকায় ইন-এক্স্যাক্ট মোডে সিডিউল হয়েছে (দেরিতে আসতে পারে)।'
+                        : 'সিডিউল ব্যর্থ হয়েছে: ${res.errors.join(', ')}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 10),
+              Text('মোট পেন্ডিং নোটিফিকেশন: ${toBnDigits(pending.length)}টি'),
+              const SizedBox(height: 6),
+              for (final p in pending.take(8))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    '• [${p.id}] ${p.title ?? ''}: ${p.body ?? ''}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              if (pending.length > 8)
+                Text(
+                  '...এবং আরও ${toBnDigits(pending.length - 8)}টি',
+                  style: const TextStyle(fontSize: 12),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          if (res.usedInexactFallback)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                vm.requestExactAlarmsPermission();
+              },
+              child: const Text('Exact Alarm সেটিংস'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('ঠিক আছে'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -404,6 +464,11 @@ class RemindersView extends StatelessWidget {
       appBar: AppBar(
         title: const Text('রিমাইন্ডার'),
         actions: [
+          IconButton(
+            tooltip: '১ মি. টেস্ট ও পেন্ডিং',
+            icon: const Icon(Icons.bug_report_outlined),
+            onPressed: () => _showDebugScheduleDialog(context),
+          ),
           IconButton(
             tooltip: 'নতুন রিমাইন্ডার',
             icon: const Icon(Icons.add),
@@ -436,6 +501,31 @@ class RemindersView extends StatelessWidget {
                 subtitle: Text(
                   'রিমাইন্ডার পেতে সেটিংস থেকে নোটিফিকেশন চালু করুন।',
                   style: TextStyle(color: cs.onErrorContainer, fontSize: 12),
+                ),
+              ),
+            ),
+          if (vm.cfg.ntf && vm.notificationSync?.usedInexactFallback == true)
+            Card(
+              color: cs.errorContainer,
+              margin: const EdgeInsets.only(bottom: 12),
+              child: ListTile(
+                leading: Icon(Icons.alarm_off_outlined,
+                    color: cs.onErrorContainer),
+                title: Text(
+                  'Exact Alarm অনুমতি বন্ধ আছে',
+                  style: TextStyle(
+                    color: cs.onErrorContainer,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+                subtitle: Text(
+                  'রিমাইন্ডার দেরিতে আসতে পারে। সঠিক সময়ে পেতে সেটিংস থেকে অনুমতি দিন।',
+                  style: TextStyle(color: cs.onErrorContainer, fontSize: 12),
+                ),
+                trailing: TextButton(
+                  onPressed: vm.requestExactAlarmsPermission,
+                  child: const Text('সেটিংস'),
                 ),
               ),
             ),

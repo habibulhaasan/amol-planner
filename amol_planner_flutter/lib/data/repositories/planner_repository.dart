@@ -24,14 +24,17 @@ class PlannerRepository {
   bool ready = false;
   bool hasPendingWrites = false;
   String? error;
+  NotificationSyncResult? lastNotificationSync;
 
   final _subs = <StreamSubscription<dynamic>>[];
   final _pendingTimers = <String, Timer>{};
   final _dirty = <String>{};
   bool _gotCfg = false, _gotH = false, _gotC = false;
+  void Function()? _onUpdate;
 
   void start(String uid, void Function() onUpdate) {
     stop();
+    _onUpdate = onUpdate;
     _gotCfg = _gotH = _gotC = false;
     ready = false;
     error = null;
@@ -56,11 +59,17 @@ class PlannerRepository {
           }
           _gotCfg = true;
           _recomputePending(cfgPending: meta.hasPendingWrites);
+          if (_gotCfg && _gotC) {
+            unawaited(_syncNotifications());
+          }
           checkReady();
         },
         onError: (e) {
           error = e.toString();
           _gotCfg = true;
+          if (_gotCfg && _gotC) {
+            unawaited(_syncNotifications());
+          }
           checkReady();
         },
       ),
@@ -108,12 +117,17 @@ class PlannerRepository {
           }
           _gotC = true;
           hasPendingWrites = snap.metadata.hasPendingWrites || _dirty.isNotEmpty;
-          _syncNotifications();
+          if (_gotCfg && _gotC) {
+            unawaited(_syncNotifications());
+          }
           checkReady();
         },
         onError: (e) {
           error = e.toString();
           _gotC = true;
+          if (_gotCfg && _gotC) {
+            unawaited(_syncNotifications());
+          }
           checkReady();
         },
       ),
@@ -125,6 +139,7 @@ class PlannerRepository {
   }
 
   void stop() {
+    _onUpdate = null;
     for (final s in _subs) {
       s.cancel();
     }
@@ -137,7 +152,9 @@ class PlannerRepository {
     months.clear();
     calendar.clear();
     config = PlannerConfig();
+    _gotCfg = _gotH = _gotC = false;
     ready = false;
+    lastNotificationSync = null;
   }
 
   MonthState monthOf(int y, int m0) =>
@@ -175,12 +192,18 @@ class PlannerRepository {
     _syncNotifications();
   }
 
-  void _syncNotifications() {
-    _ntf.syncScheduledTasks(
+  Future<NotificationSyncResult?> resyncNotifications() => _syncNotifications();
+
+  Future<NotificationSyncResult?> _syncNotifications() async {
+    if (!_gotCfg) return null;
+    final res = await _ntf.syncScheduledTasks(
       enabled: config.ntf,
       config: config,
       calendar: calendar,
     );
+    lastNotificationSync = res;
+    _onUpdate?.call();
+    return res;
   }
 
   String exportBackupJson() {

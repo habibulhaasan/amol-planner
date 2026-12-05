@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../data/repositories/planner_repository.dart';
 import '../../data/services/auth_service.dart';
@@ -43,6 +44,7 @@ class PlannerViewModel extends ChangeNotifier {
   bool get ready => _repo.ready;
   bool get hasPendingWrites => _repo.hasPendingWrites;
   String? get error => _repo.error;
+  NotificationSyncResult? get notificationSync => _repo.lastNotificationSync;
   Map<String, CalState> get allCalendar => _repo.calendar;
   Map<String, MonthState> get allMonths => _repo.months;
 
@@ -518,7 +520,46 @@ class PlannerViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> requestNotificationPermission() => _ntf.requestPermission();
+  Future<bool> requestNotificationPermission() async {
+    final granted = await _ntf.requestNotificationPermission();
+    if (granted) {
+      await _repo.resyncNotifications();
+      notifyListeners();
+    }
+    return granted;
+  }
+
+  Future<bool> canScheduleExactNotifications() =>
+      _ntf.canScheduleExactNotifications();
+
+  Future<bool> requestExactAlarmsPermission() async {
+    final granted = await _ntf.requestExactAlarmsPermission();
+    await _repo.resyncNotifications();
+    notifyListeners();
+    return granted;
+  }
+
+  Future<NotificationSyncResult?> resyncNotifications() async {
+    final res = await _repo.resyncNotifications();
+    notifyListeners();
+    return res;
+  }
+
+  Future<NotificationSyncResult> scheduleDebugNotification({
+    Duration delay = const Duration(minutes: 1),
+    String soundId = 'darud_ar',
+    String audioStream = 'notification',
+    String displayMode = 'panel',
+  }) =>
+      _ntf.scheduleDebugNotification(
+        delay: delay,
+        soundId: soundId,
+        audioStream: audioStream,
+        displayMode: displayMode,
+      );
+
+  Future<List<PendingNotificationRequest>> getPendingNotifications() =>
+      _ntf.getPendingNotifications();
 
   Future<void> testReminderNotification({
     required String title,

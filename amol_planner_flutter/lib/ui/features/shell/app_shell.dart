@@ -18,19 +18,33 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   bool _checkedNotif = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkNotifPermission());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      widget.vm.resyncNotifications();
+    }
   }
 
   Future<void> _checkNotifPermission() async {
     if (_checkedNotif || !mounted) return;
     _checkedNotif = true;
-    final enabled = await widget.vm.areNotificationsEnabled();
+    var enabled = await widget.vm.areNotificationsEnabled();
     if (!enabled && mounted) {
       await showDialog<void>(
         context: context,
@@ -48,9 +62,37 @@ class _AppShellState extends State<AppShell> {
             FilledButton(
               onPressed: () async {
                 Navigator.pop(ctx);
-                await widget.vm.requestNotificationPermission();
+                enabled = await widget.vm.requestNotificationPermission();
               },
               child: const Text('অনুমতি দিন'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (!mounted || !widget.vm.cfg.ntf) return;
+    final exactOk = await widget.vm.canScheduleExactNotifications();
+    if (!exactOk && mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.alarm_on_outlined, size: 32),
+          title: const Text('সঠিক সময়ে অ্যালার্ম অনুমতি'),
+          content: const Text(
+            'নির্ধারিত সময়ে ঠিকমতো রিমাইন্ডার পেতে Android-এর "Alarms & reminders" (Exact Alarm) অনুমতি চালু করুন। এটি বন্ধ থাকলে রিমাইন্ডার দেরিতে আসতে পারে।',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('পরে'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await widget.vm.requestExactAlarmsPermission();
+              },
+              child: const Text('সেটিংস খুলুন'),
             ),
           ],
         ),
@@ -131,14 +173,49 @@ class _AppShellState extends State<AppShell> {
           ),
         ],
       ),
-      body: IndexedStack(
-        index: vm.tabIndex,
+      body: Column(
         children: [
-          DailyView(vm: vm),
-          TrackerView(vm: vm),
-          CalendarView(vm: vm),
-          HistoryView(vm: vm),
-          MoreView(vm: vm),
+          if (vm.cfg.ntf && vm.notificationSync?.usedInexactFallback == true)
+            Material(
+              color: cs.errorContainer,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded,
+                        size: 18, color: cs.onErrorContainer),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Exact Alarm অনুমতি বন্ধ থাকায় রিমাইন্ডার দেরিতে আসতে পারে।',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onErrorContainer,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: vm.requestExactAlarmsPermission,
+                      child: const Text('সেটিংস খুলুন'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          Expanded(
+            child: IndexedStack(
+              index: vm.tabIndex,
+              children: [
+                DailyView(vm: vm),
+                TrackerView(vm: vm),
+                CalendarView(vm: vm),
+                HistoryView(vm: vm),
+                MoreView(vm: vm),
+              ],
+            ),
+          ),
         ],
       ),
       floatingActionButton: vm.tabIndex == 4
