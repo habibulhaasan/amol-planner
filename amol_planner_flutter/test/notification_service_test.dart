@@ -335,10 +335,10 @@ void main() {
       );
 
       final ids = backend.scheduled.map((s) => s.id).toList();
-      expect(ids.where((id) => id >= 100 && id <= 299).length, 200);
-      expect(ids.where((id) => id >= 300 && id <= 399).length, 1);
-      expect(ids.where((id) => id >= 400 && id <= 599).length, 1);
-      expect(ids.where((id) => id >= 600 && id <= 999), isNotEmpty);
+      expect(ids.where((id) => id >= 100 && id <= 199).length, 100);
+      expect(ids.where((id) => id >= 300 && id <= 349).length, 1);
+      expect(ids.where((id) => id >= 1000 && id <= 1149).length, 1);
+      expect(ids.where((id) => id >= 600 && id <= 749), isNotEmpty);
       expect(ids.toSet().length, ids.length);
       expect(res.scheduledCount, ids.length);
     });
@@ -376,7 +376,7 @@ void main() {
 
       expect(res.isExactAndComplete, isTrue);
       expect(pending.length, 1);
-      expect(pending.single.id, 1000);
+      expect(pending.single.id, 9000);
       expect(
         backend.scheduled.single.scheduledDate.difference(tz.TZDateTime.from(now, tz.local)),
         const Duration(minutes: 1),

@@ -5,7 +5,10 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
 import java.util.TimeZone
 import io.flutter.embedding.android.FlutterActivity
@@ -67,6 +70,24 @@ class MainActivity : FlutterActivity() {
                 }
                 "getLocalTimezone" -> {
                     result.success(TimeZone.getDefault().id)
+                }
+                "isIgnoringBatteryOptimizations" -> {
+                    val pm = getSystemService(POWER_SERVICE) as PowerManager
+                    result.success(pm.isIgnoringBatteryOptimizations(packageName))
+                }
+                "openBatteryOptimizationSettings" -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    } catch (_: Exception) {
+                        try {
+                            startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                    .setData(Uri.parse("package:$packageName"))
+                            )
+                        } catch (_: Exception) {
+                        }
+                    }
+                    result.success(null)
                 }
                 else -> result.notImplemented()
             }

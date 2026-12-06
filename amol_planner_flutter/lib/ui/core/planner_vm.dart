@@ -534,6 +534,12 @@ class PlannerViewModel extends ChangeNotifier {
     return granted;
   }
 
+  Future<bool> isIgnoringBatteryOptimizations() =>
+      _ntf.isIgnoringBatteryOptimizations();
+
+  Future<void> openBatteryOptimizationSettings() =>
+      _ntf.openBatteryOptimizationSettings();
+
   Future<bool> canScheduleExactNotifications() =>
       _ntf.canScheduleExactNotifications();
 

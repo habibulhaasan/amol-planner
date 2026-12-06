@@ -271,14 +271,19 @@ class PlannerRepository {
     unawaited(_syncNotifications());
   }
 
-  Future<NotificationSyncResult?> resyncNotifications() => _syncNotifications();
+  /// Forces a full re-registration of every alarm (app resume, permission
+  /// changes, manual "resync").
+  Future<NotificationSyncResult?> resyncNotifications() =>
+      _syncNotifications(force: true);
 
-  Future<NotificationSyncResult?> _syncNotifications() async {
+  Future<NotificationSyncResult?> _syncNotifications({bool force = false}) async {
     if (!_gotCfg) return null;
     final res = await _ntf.syncScheduledTasks(
       enabled: config.ntf,
       config: config,
       calendar: calendar,
+      uid: _activeUid ?? '',
+      force: force,
     );
     lastNotificationSync = res;
     _onUpdate?.call();

@@ -9,6 +9,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../../domain/constants.dart';
 import '../../domain/models.dart';
+import 'notification_actions.dart';
 
 class NotificationSyncResult {
   const NotificationSyncResult({
@@ -74,7 +75,14 @@ class _FlutterNotificationBackend implements NotificationBackend {
   Future<void> initialize() async {
     const android = AndroidInitializationSettings('@mipmap/ic_launcher');
     const settings = InitializationSettings(android: android);
-    await _plugin.initialize(settings);
+    await _plugin.initialize(
+      settings,
+      // App in foreground (or alive): button taps arrive here.
+      onDidReceiveNotificationResponse: (r) =>
+          unawaited(handleNotificationResponse(r)),
+      // App asleep / killed: button taps arrive in a background isolate.
+      onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
+    );
   }
 
   @override
@@ -176,13 +184,43 @@ class _SyncRequest {
     required this.config,
     required this.calendar,
     this.nowOverride,
+    this.uid = '',
+    this.force = false,
   }) : completer = Completer<NotificationSyncResult>();
 
   final bool enabled;
   final PlannerConfig config;
   final Map<String, CalState> calendar;
   final DateTime? nowOverride;
+  final String uid;
+  bool force;
   final Completer<NotificationSyncResult> completer;
+}
+
+
+class _Planned {
+  _Planned({
+    required this.kind,
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.when,
+    required this.details,
+    this.match,
+    this.payload,
+  });
+
+  final String kind;
+  final int id;
+  final String title;
+  final String body;
+  final DateTime when;
+  final NotificationDetails details;
+  final DateTimeComponents? match;
+  final String? payload;
+
+  String get fingerprint =>
+      '$kind|$id|${when.millisecondsSinceEpoch}|$title|$body|${match?.name}|${payload ?? ''}';
 }
 
 class NotificationService {
@@ -200,6 +238,29 @@ class NotificationService {
   _SyncRequest? _queuedSync;
 
   NotificationSyncResult? lastSyncResult;
+  String? _lastFingerprint;
+
+  static const MethodChannel _native =
+      MethodChannel('com.amolplanner.hasan/audio');
+
+  /// Android may silently kill alarms of apps under battery optimization
+  /// (Xiaomi / Oppo / Vivo / Samsung are the worst).
+  Future<bool> isIgnoringBatteryOptimizations() async {
+    try {
+      return await _native.invokeMethod<bool>('isIgnoringBatteryOptimizations') ??
+          true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  Future<void> openBatteryOptimizationSettings() async {
+    try {
+      await _native.invokeMethod<void>('openBatteryOptimizationSettings');
+    } catch (e, st) {
+      _logError('Failed opening battery settings', e, st);
+    }
+  }
 
   static void _ensureTzDatabase() {
     if (_tzInitialized) return;
@@ -291,18 +352,21 @@ class NotificationService {
     required PlannerConfig config,
     required Map<String, CalState> calendar,
     DateTime? nowOverride,
+    String uid = '',
+    bool force = false,
   }) {
     final req = _SyncRequest(
       enabled: enabled,
       config: config,
       calendar: calendar,
       nowOverride: nowOverride,
+      uid: uid,
+      force: force,
     );
 
     if (_activeSync != null) {
-      // Coalesce any older queued request: resolve it with the same trailing
-      // sync result once the latest state finishes syncing.
       final prev = _queuedSync;
+      if (prev != null && prev.force) req.force = true;
       _queuedSync = req;
       if (prev != null && !prev.completer.isCompleted) {
         req.completer.future.then(
@@ -332,6 +396,8 @@ class NotificationService {
             config: req.config,
             calendar: req.calendar,
             nowOverride: req.nowOverride,
+            uid: req.uid,
+            force: req.force,
           );
           if (!req.completer.isCompleted) {
             req.completer.complete(res);
@@ -349,28 +415,90 @@ class NotificationService {
     }
   }
 
+  // ---- ID ranges (kept well under Android's ~500 concurrent alarm limit) ----
+  static const int _calFirst = 100, _calLast = 199; // one-shot calendar tasks
+  static const int _catFirst = 300, _catLast = 349; // daily category reminders
+  static const int _zikrFirst = 600, _zikrLast = 749; // interval reminders
+  static const int _habitFirst = 1000, _habitLast = 1149; // habit reminders
+  static const int _debugId = 9000;
+  static const int _habitRollingDays = 21;
+
+  static const NotificationDetails _taskDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'amol_calendar_tasks',
+      'Calendar & Habit Reminders',
+      channelDescription: 'Scheduled reminders for calendar tasks and habits',
+      importance: Importance.high,
+      priority: Priority.high,
+    ),
+  );
+
+  /// Habit reminders get their own (high importance) channel and the
+  /// "Mark as done / Not done" buttons. The buttons run without opening the app.
+  static const NotificationDetails _habitDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'amol_habits_v2',
+      'অভ্যাস রিমাইন্ডার',
+      channelDescription: 'অভ্যাসের রিমাইন্ডার ও সম্পন্ন/হয়নি বাটন',
+      importance: Importance.max,
+      priority: Priority.high,
+      category: AndroidNotificationCategory.reminder,
+      visibility: NotificationVisibility.public,
+      autoCancel: true,
+      actions: <AndroidNotificationAction>[
+        AndroidNotificationAction(
+          kActionHabitDone,
+          '✔ সম্পন্ন',
+          showsUserInterface: false,
+          cancelNotification: true,
+        ),
+        AndroidNotificationAction(
+          kActionHabitNotDone,
+          '✘ হয়নি',
+          showsUserInterface: false,
+          cancelNotification: true,
+        ),
+      ],
+    ),
+  );
+
+  static final RegExp _hhmm = RegExp(r'^\d{2}:\d{2}$');
+
+  /// Next DateTime (> [now]) at [hh]:[mm]; when [weekday] (0=Sun..6=Sat) is
+  /// given, also on that weekday.
+  static DateTime _nextOccurrence(DateTime now, int hh, int mm, {int? weekday}) {
+    for (var i = 0; i < 8; i++) {
+      final c = DateTime(now.year, now.month, now.day + i, hh, mm);
+      if (!c.isAfter(now)) continue;
+      if (weekday != null && jsWeekday(c) != weekday) continue;
+      return c;
+    }
+    return DateTime(now.year, now.month, now.day + 1, hh, mm);
+  }
+
   Future<NotificationSyncResult> _performSync({
     required bool enabled,
     required PlannerConfig config,
     required Map<String, CalState> calendar,
     DateTime? nowOverride,
+    String uid = '',
+    bool force = false,
   }) async {
     await init();
-    // Refresh device timezone in case timezone or DST changed while running.
     final nativeTz = await _backend.getLocalTimezone();
     if (nativeTz != null && nativeTz.isNotEmpty) {
       configureLocalTimezone(ianaId: nativeTz);
     }
     final errors = <String>[];
 
-    try {
-      await _backend.cancelAll();
-    } catch (e, st) {
-      _logError('Failed cancelling scheduled notifications', e, st);
-      errors.add('cancelAll failed: $e');
-    }
-
     if (!enabled) {
+      try {
+        await _backend.cancelAll();
+      } catch (e, st) {
+        _logError('Failed cancelling scheduled notifications', e, st);
+        errors.add('cancelAll failed: $e');
+      }
+      _lastFingerprint = null;
       final result = NotificationSyncResult(
         notificationsEnabled: false,
         exactAlarmsPermitted: await canScheduleExactNotifications(),
@@ -385,6 +513,10 @@ class NotificationService {
 
     final hasPerm = await areNotificationsEnabled();
     if (!hasPerm) {
+      try {
+        await _backend.cancelAll();
+      } catch (_) {}
+      _lastFingerprint = null;
       const msg = 'Notification permission denied; skipping scheduling.';
       _logWarning(msg);
       errors.add(msg);
@@ -404,8 +536,6 @@ class NotificationService {
     final scheduleMode = exactPermitted
         ? AndroidScheduleMode.exactAllowWhileIdle
         : AndroidScheduleMode.inexactAllowWhileIdle;
-    final usedInexactFallback = !exactPermitted;
-
     if (!exactPermitted) {
       const msg =
           'Exact alarm permission denied; falling back to inexact scheduling (reminders may be delayed).';
@@ -414,173 +544,239 @@ class NotificationService {
     }
 
     final now = nowOverride ?? DateTime.now();
-    const taskDetails = NotificationDetails(
-      android: AndroidNotificationDetails(
-        'amol_calendar_tasks',
-        'Calendar & Habit Reminders',
-        channelDescription: 'Scheduled reminders for calendar tasks and habits',
-        importance: Importance.high,
-        priority: Priority.high,
-      ),
+    final plan = await _buildPlan(
+      now: now,
+      config: config,
+      calendar: calendar,
+      uid: uid,
+      errors: errors,
     );
+
+    // Skip the cancel+reschedule cycle when nothing changed. Without this
+    // every tab switch / Firestore snapshot wiped and re-created ~all alarms.
+    final fingerprint = plan.map((p) => p.fingerprint).join('\n');
+    final prev = lastSyncResult;
+    if (!force &&
+        _lastFingerprint == fingerprint &&
+        prev != null &&
+        prev.notificationsEnabled &&
+        prev.failedCount == 0 &&
+        prev.exactAlarmsPermitted == exactPermitted) {
+      return prev;
+    }
+
+    try {
+      await _backend.cancelAll();
+    } catch (e, st) {
+      _logError('Failed cancelling scheduled notifications', e, st);
+      errors.add('cancelAll failed: $e');
+    }
 
     var scheduledCount = 0;
     var failedCount = 0;
-
-    // 1. Timed Calendar Tasks: IDs 100..299
-    var calId = 100;
-    calOuter:
-    for (final entry in calendar.entries) {
-      final parts = entry.key.split('-');
-      if (parts.length != 2) continue;
-      final y = int.tryParse(parts[0]);
-      final m0 = int.tryParse(parts[1]);
-      if (y == null || m0 == null) continue;
-
-      for (final dayEntry in entry.value.d.entries) {
-        final d = int.tryParse(dayEntry.key);
-        if (d == null) continue;
-        for (final task in dayEntry.value) {
-          if (calId > 299) break calOuter;
-          if (task.d || task.ntf == false) continue;
-          final tm = task.tm;
-          if (tm == null || !RegExp(r'^\d{2}:\d{2}$').hasMatch(tm)) continue;
-          final tParts = tm.split(':').map(int.parse).toList();
-          final scheduled = DateTime(y, m0 + 1, d, tParts[0], tParts[1]);
-          if (!scheduled.isAfter(now)) continue;
-
-          try {
-            await _backend.zonedSchedule(
-              id: calId++,
-              title: 'Amol Planner · ক্যালেন্ডারের কাজ',
-              body: task.t,
-              scheduledDate: tz.TZDateTime.from(scheduled, tz.local),
-              notificationDetails: taskDetails,
-              androidScheduleMode: scheduleMode,
-            );
-            scheduledCount++;
-          } catch (e, st) {
-            failedCount++;
-            _logError('Failed scheduling calendar task "${task.t}"', e, st);
-            errors.add('calendar(${task.t}): $e');
-          }
-        }
-      }
-    }
-
-    // 2. Category Recurring Reminders: IDs 300..399
-    var catId = 300;
-    for (final cat in config.cats) {
-      if (catId > 399) break;
-      if (cat.ntf != true || cat.tm == null) continue;
-      if (!RegExp(r'^\d{2}:\d{2}$').hasMatch(cat.tm!)) continue;
-      final tParts = cat.tm!.split(':').map(int.parse).toList();
-      var next = DateTime(now.year, now.month, now.day, tParts[0], tParts[1]);
-      if (!next.isAfter(now)) next = next.add(const Duration(days: 1));
+    for (final p in plan) {
       try {
         await _backend.zonedSchedule(
-          id: catId++,
-          title: 'Amol Planner · ${cat.n}',
-          body: '${cat.n} ক্যাটাগরির আমলগুলো সম্পন্ন করুন',
-          scheduledDate: tz.TZDateTime.from(next, tz.local),
-          notificationDetails: taskDetails,
+          id: p.id,
+          title: p.title,
+          body: p.body,
+          scheduledDate: tz.TZDateTime.from(p.when, tz.local),
+          notificationDetails: p.details,
           androidScheduleMode: scheduleMode,
-          matchDateTimeComponents: DateTimeComponents.time,
+          matchDateTimeComponents: p.match,
+          payload: p.payload,
         );
         scheduledCount++;
       } catch (e, st) {
         failedCount++;
-        _logError('Failed scheduling category "${cat.n}"', e, st);
-        errors.add('category(${cat.n}): $e');
-      }
-    }
-
-    // 3. Individual Habit Recurring Reminders: IDs 400..599
-    var habitId = 400;
-    habitOuter:
-    for (final cat in config.cats) {
-      for (final h in cat.h) {
-        if (habitId > 599) break habitOuter;
-        if (h.ntf != true || h.tm == null) continue;
-        if (!RegExp(r'^\d{2}:\d{2}$').hasMatch(h.tm!)) continue;
-        final tParts = h.tm!.split(':').map(int.parse).toList();
-        var next = DateTime(now.year, now.month, now.day, tParts[0], tParts[1]);
-        if (!next.isAfter(now)) next = next.add(const Duration(days: 1));
-        try {
-          await _backend.zonedSchedule(
-            id: habitId++,
-            title: 'Amol Planner · ${cat.n}',
-            body: h.n,
-            scheduledDate: tz.TZDateTime.from(next, tz.local),
-            notificationDetails: taskDetails,
-            androidScheduleMode: scheduleMode,
-            matchDateTimeComponents: DateTimeComponents.time,
-          );
-          scheduledCount++;
-        } catch (e, st) {
-          failedCount++;
-          _logError('Failed scheduling habit "${h.n}"', e, st);
-          errors.add('habit(${h.n}): $e');
-        }
-      }
-    }
-
-    // 4. Dedicated Zikr / Custom Interval Reminders: IDs 600..999
-    // Strictly schedules future slots (> now) over a 72h horizon, skipping quiet hours,
-    // while fairly distributing IDs within Android's alarm budget.
-    var zikrNotifId = 600;
-    final activeReminders = config.reminders.where((r) => r.enabled).toList();
-    if (activeReminders.isNotEmpty) {
-      final horizon = now.add(const Duration(hours: 72));
-      final perReminderCap =
-          (400 ~/ activeReminders.length).clamp(12, 72);
-      for (final r in activeReminders) {
-        if (zikrNotifId > 999) break;
-        final details = await _ensureReminderDetails(
-          soundId: r.sound,
-          audioStream: r.audioStream,
-          displayMode: r.displayMode,
-          errors: errors,
-        );
-        final step = Duration(minutes: r.intervalMin.clamp(5, 720));
-        var slot = now.add(step);
-        var countForReminder = 0;
-        while (slot.isBefore(horizon) &&
-            countForReminder < perReminderCap &&
-            zikrNotifId <= 999) {
-          if (slot.isAfter(now) && !isInQuietRange(slot, r.stopFrom, r.stopTo)) {
-            try {
-              await _backend.zonedSchedule(
-                id: zikrNotifId++,
-                title: 'Amol Planner · ${r.title}',
-                body: 'এখন ${r.title}-এর সময় হয়েছে',
-                scheduledDate: tz.TZDateTime.from(slot, tz.local),
-                notificationDetails: details,
-                androidScheduleMode: scheduleMode,
-              );
-              scheduledCount++;
-              countForReminder++;
-            } catch (e, st) {
-              failedCount++;
-              _logError('Failed scheduling zikr reminder "${r.title}"', e, st);
-              errors.add('zikr(${r.title}): $e');
-            }
-          }
-          slot = slot.add(step);
-        }
+        _logError('Failed scheduling "${p.title}" (id ${p.id})', e, st);
+        errors.add('${p.kind}(${p.body}): $e');
       }
     }
 
     final result = NotificationSyncResult(
       notificationsEnabled: true,
       exactAlarmsPermitted: exactPermitted,
-      usedInexactFallback: usedInexactFallback,
+      usedInexactFallback: !exactPermitted,
       scheduledCount: scheduledCount,
       failedCount: failedCount,
       errors: errors,
     );
     lastSyncResult = result;
+    _lastFingerprint = failedCount == 0 ? fingerprint : null;
     return result;
+  }
+
+  Future<List<_Planned>> _buildPlan({
+    required DateTime now,
+    required PlannerConfig config,
+    required Map<String, CalState> calendar,
+    required String uid,
+    required List<String> errors,
+  }) async {
+    final plan = <_Planned>[];
+
+    // 1. Timed calendar tasks (one-shot). Earliest first, so if there are more
+    //    than the alarm budget the soonest ones always win.
+    final cal = <({DateTime at, String text})>[];
+    for (final entry in calendar.entries) {
+      final parts = entry.key.split('-');
+      if (parts.length != 2) continue;
+      final y = int.tryParse(parts[0]);
+      final m0 = int.tryParse(parts[1]);
+      if (y == null || m0 == null) continue;
+      for (final dayEntry in entry.value.d.entries) {
+        final d = int.tryParse(dayEntry.key);
+        if (d == null) continue;
+        for (final task in dayEntry.value) {
+          if (task.d || task.ntf == false) continue;
+          final tm = task.tm;
+          if (tm == null || !_hhmm.hasMatch(tm)) continue;
+          final p = tm.split(':').map(int.parse).toList();
+          final at = DateTime(y, m0 + 1, d, p[0], p[1]);
+          if (!at.isAfter(now)) continue;
+          cal.add((at: at, text: task.t));
+        }
+      }
+    }
+    cal.sort((a, b) => a.at.compareTo(b.at));
+    var calId = _calFirst;
+    for (final c in cal) {
+      if (calId > _calLast) break;
+      plan.add(_Planned(
+        kind: 'calendar',
+        id: calId++,
+        title: 'Amol Planner · ক্যালেন্ডারের কাজ',
+        body: c.text,
+        when: c.at,
+        details: _taskDetails,
+      ));
+    }
+
+    // 2. Category reminders: repeat daily at a fixed time, forever, offline.
+    var catId = _catFirst;
+    for (final cat in config.cats) {
+      if (catId > _catLast) break;
+      if (cat.ntf != true || cat.tm == null || !_hhmm.hasMatch(cat.tm!)) {
+        continue;
+      }
+      final p = cat.tm!.split(':').map(int.parse).toList();
+      plan.add(_Planned(
+        kind: 'category',
+        id: catId++,
+        title: 'Amol Planner · ${cat.n}',
+        body: '${cat.n} ক্যাটাগরির আমলগুলো সম্পন্ন করুন',
+        when: _nextOccurrence(now, p[0], p[1]),
+        details: _taskDetails,
+        match: DateTimeComponents.time,
+      ));
+    }
+
+    // 3. Habit reminders with "Mark as done / Not done" buttons.
+    //    * Plain daily / weekly habits repeat natively (no app launch needed).
+    //    * Habits with month / date-range / explicit-date rules are expanded
+    //      into the next 21 matching days (refreshed whenever the app opens).
+    var habitId = _habitFirst;
+    habitOuter:
+    for (final cat in config.cats) {
+      for (final h in cat.h) {
+        if (h.ntf != true || h.tm == null || !_hhmm.hasMatch(h.tm!)) continue;
+        final p = h.tm!.split(':').map(int.parse).toList();
+        final title = 'Amol Planner · ${cat.n}';
+        final simple = (h.dates == null || h.dates!.isEmpty) &&
+            (h.mo == null || h.mo!.isEmpty) &&
+            (h.from == null || h.from!.isEmpty) &&
+            (h.to == null || h.to!.isEmpty);
+
+        void add(DateTime when, DateTimeComponents? match, String? iso) {
+          if (habitId > _habitLast) return;
+          plan.add(_Planned(
+            kind: 'habit',
+            id: habitId++,
+            title: title,
+            body: h.n,
+            when: when,
+            details: _habitDetails,
+            match: match,
+            payload: uid.isEmpty
+                ? null
+                : buildHabitPayload(uid: uid, habitId: h.id, isoDate: iso),
+          ));
+        }
+
+        if (simple) {
+          final days = h.dw.toSet();
+          if (days.isEmpty || days.length >= 7) {
+            add(_nextOccurrence(now, p[0], p[1]), DateTimeComponents.time, null);
+          } else {
+            final sorted = days.toList()..sort();
+            for (final wd in sorted) {
+              add(_nextOccurrence(now, p[0], p[1], weekday: wd),
+                  DateTimeComponents.dayOfWeekAndTime, null);
+            }
+          }
+        } else {
+          for (var i = 0; i < _habitRollingDays; i++) {
+            final day = DateTime(now.year, now.month, now.day + i);
+            if (!isHabitScheduled(h, day.month - 1, day.day, day.year)) {
+              continue;
+            }
+            final at = DateTime(day.year, day.month, day.day, p[0], p[1]);
+            if (!at.isAfter(now)) continue;
+            add(at, null, formatIso(day));
+          }
+        }
+        if (habitId > _habitLast) {
+          _logWarning('Habit alarm budget reached; remaining habits skipped.');
+          break habitOuter;
+        }
+      }
+    }
+
+    // 4. Interval ("zikr") reminders. Each reminder becomes a set of DAILY
+    //    repeating time slots (e.g. every 60 min from wake-up time until quiet
+    //    hours). These keep firing indefinitely without the app being opened,
+    //    unlike the old 72-hour one-shot window.
+    var zikrId = _zikrFirst;
+    final active = config.reminders.where((r) => r.enabled).toList();
+    if (active.isNotEmpty) {
+      final budget = _zikrLast - _zikrFirst + 1;
+      final perReminderCap = (budget ~/ active.length).clamp(6, budget);
+      for (final r in active) {
+        if (zikrId > _zikrLast) break;
+        final details = await _ensureReminderDetails(
+          soundId: r.sound,
+          audioStream: r.audioStream,
+          displayMode: r.displayMode,
+          errors: errors,
+        );
+        final step = r.intervalMin.clamp(5, 720);
+        final anchor = _parseMinutes(r.stopTo) ?? 0; // start at wake-up time
+        var count = 0;
+        for (var k = 0; k * step < 1440; k++) {
+          if (count >= perReminderCap || zikrId > _zikrLast) break;
+          final minute = (anchor + k * step) % 1440;
+          final probe = DateTime(now.year, now.month, now.day, minute ~/ 60, minute % 60);
+          if (isInQuietRange(probe, r.stopFrom, r.stopTo)) continue;
+          plan.add(_Planned(
+            kind: 'zikr',
+            id: zikrId++,
+            title: 'Amol Planner · ${r.title}',
+            body: 'এখন ${r.title}-এর সময় হয়েছে',
+            when: _nextOccurrence(now, minute ~/ 60, minute % 60),
+            details: details,
+            match: DateTimeComponents.time,
+          ));
+          count++;
+        }
+        if (count >= perReminderCap && (count * step) < 1440) {
+          _logWarning(
+              'Reminder "${r.title}" capped at $count daily alarms; increase the interval to cover the whole day.');
+        }
+      }
+    }
+
+    return plan;
   }
 
   Future<NotificationDetails> _ensureReminderDetails({
@@ -701,7 +897,7 @@ class NotificationService {
     var scheduledCount = 0;
     try {
       await _backend.zonedSchedule(
-        id: 1000,
+        id: _debugId,
         title: 'Amol Planner · টেস্ট রিমাইন্ডার',
         body: 'নির্ধারিত ${delay.inMinutes} মিনিট পরের টেস্ট নোটিফিকেশন',
         scheduledDate: tz.TZDateTime.from(target, tz.local),

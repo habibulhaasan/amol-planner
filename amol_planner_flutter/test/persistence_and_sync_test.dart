@@ -368,9 +368,9 @@ void main() {
         nowOverride: now,
       );
 
-      expect(res.scheduledCount, 23);
+      expect(res.scheduledCount, 8);
       expect(backend.scheduledIds.first, 600);
-      expect(backend.scheduledIds.last, 622);
+      expect(backend.scheduledIds.last, 607);
     });
   });
 }

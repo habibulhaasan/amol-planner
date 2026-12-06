@@ -146,6 +146,21 @@ class SettingsView extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Card(
+            child: ListTile(
+              leading: const Icon(Icons.battery_saver_outlined),
+              title: const Text(
+                'ব্যাটারি অপ্টিমাইজেশন বন্ধ করুন',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text(
+                'অ্যাপ বন্ধ/স্লিপ অবস্থায় সময়মতো নোটিফিকেশন পেতে Amol Planner-কে "Unrestricted / Don\'t optimize" করুন',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => vm.openBatteryOptimizationSettings(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
             child: Column(
               children: [
                 ListTile(
