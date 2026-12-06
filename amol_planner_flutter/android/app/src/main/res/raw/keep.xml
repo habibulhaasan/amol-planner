@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/darud_ar,@raw/darud_bn,@raw/darud_swa" />
+    tools:keep="@raw/darud_ar,@raw/darud_bn,@raw/darud_swa,@raw/istigfar_ar,@raw/istigfar_ar2,@raw/allahu_akbar_ar,@raw/alhamdulillah_ar,@raw/lailaha_illallah_ar,@raw/subhanallah_ar" />

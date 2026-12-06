@@ -118,9 +118,21 @@ const List<ReminderSoundPreset> reminderSoundPresets = [
   ReminderSoundPreset(id: 'darud_ar', label: 'দরুদ ধ্বনি (আরবি)'),
   ReminderSoundPreset(id: 'darud_bn', label: 'দরুদ ধ্বনি (বাংলা)'),
   ReminderSoundPreset(id: 'darud_swa', label: 'মৃদু তাসবীহ সুর'),
+  ReminderSoundPreset(id: 'istigfar_ar', label: 'ইস্তিগফার (আরবি ১)'),
+  ReminderSoundPreset(id: 'istigfar_ar2', label: 'ইস্তিগফার (আরবি ২)'),
+  ReminderSoundPreset(id: 'subhanallah_ar', label: 'সুবহানাল্লাহ (আরবি)'),
+  ReminderSoundPreset(id: 'alhamdulillah_ar', label: 'আলহামদুলিল্লাহ (আরবি)'),
+  ReminderSoundPreset(id: 'allahu_akbar_ar', label: 'আল্লাহু আকবার (আরবি)'),
+  ReminderSoundPreset(
+      id: 'lailaha_illallah_ar', label: 'লা ইলাহা ইল্লাল্লাহ (আরবি)'),
   ReminderSoundPreset(id: 'default', label: 'ডিফল্ট নোটিফিকেশন সাউন্ড'),
   ReminderSoundPreset(id: 'custom', label: 'স্টোরেজ থেকে নিজের সাউন্ড'),
 ];
+
+bool isPresetReminderSound(String id) {
+  if (id == 'default' || id == 'custom') return false;
+  return reminderSoundPresets.any((s) => s.id == id);
+}
 
 String reminderSoundLabel(String id) {
   for (final s in reminderSoundPresets) {

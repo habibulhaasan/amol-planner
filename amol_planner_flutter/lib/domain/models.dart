@@ -228,7 +228,7 @@ class PlannerConfig {
           intervalMin: 60,
           stopFrom: '22:00',
           stopTo: '05:00',
-          sound: 'darud_bn',
+          sound: 'istigfar_ar',
         ),
         ZikrReminder(
           id: 'rem_tasbih',
@@ -237,7 +237,7 @@ class PlannerConfig {
           intervalMin: 60,
           stopFrom: '22:00',
           stopTo: '05:00',
-          sound: 'darud_swa',
+          sound: 'subhanallah_ar',
         ),
       ];
 

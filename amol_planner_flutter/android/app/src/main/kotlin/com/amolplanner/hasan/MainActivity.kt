@@ -146,6 +146,12 @@ class MainActivity : FlutterActivity() {
                 "darud_ar" -> R.raw.darud_ar
                 "darud_bn" -> R.raw.darud_bn
                 "darud_swa" -> R.raw.darud_swa
+                "istigfar_ar" -> R.raw.istigfar_ar
+                "istigfar_ar2" -> R.raw.istigfar_ar2
+                "allahu_akbar_ar" -> R.raw.allahu_akbar_ar
+                "alhamdulillah_ar" -> R.raw.alhamdulillah_ar
+                "lailaha_illallah_ar" -> R.raw.lailaha_illallah_ar
+                "subhanallah_ar" -> R.raw.subhanallah_ar
                 else -> 0
             }
             if (soundId == "custom" && !soundUri.isNullOrEmpty()) {

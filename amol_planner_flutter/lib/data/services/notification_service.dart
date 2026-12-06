@@ -815,9 +815,7 @@ class NotificationService {
     required String displayMode,
     List<String>? errors,
   }) async {
-    final isPreset = soundId == 'darud_ar' ||
-        soundId == 'darud_bn' ||
-        soundId == 'darud_swa';
+    final isPreset = isPresetReminderSound(soundId);
     final isCustom =
         soundId == 'custom' && soundUri != null && soundUri.isNotEmpty;
     final isRing = audioStream == 'ring';
