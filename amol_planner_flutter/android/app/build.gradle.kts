@@ -37,8 +37,13 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // R8 stripped the generic type info flutter_local_notifications needs
+            // (Gson TypeToken) and the raw sound resources, which crashes the
+            // app when it loads/fires scheduled notifications in release builds.
+            // Keep shrinking OFF; re-enable only after testing with the
+            // proguard rules below.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

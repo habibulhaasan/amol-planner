@@ -84,7 +84,8 @@ class _HabitDetailSheetState extends State<_HabitDetailSheet> {
   @override
   void initState() {
     super.initState();
-    _baseMonth = DateTime(widget.vm.viewYear, widget.vm.viewMonth0, 1);
+    final now = DateTime.now();
+    _baseMonth = DateTime(now.year, now.month, 1); // always open on the current month
     _pageCtrl = PageController(initialPage: _initialPage);
   }
 
@@ -133,14 +134,14 @@ class _HabitDetailSheetState extends State<_HabitDetailSheet> {
       final parts = entry.key.split('-');
       if (parts.length != 2) continue;
       final y = int.tryParse(parts[0]);
-      final m1 = int.tryParse(parts[1]);
-      if (y == null || m1 == null) continue;
+      final m0 = int.tryParse(parts[1]); // monthKey() is 0-indexed
+      if (y == null || m0 == null) continue;
       final days = entry.value.c[h.id];
       if (days == null) continue;
-      final dim = daysInMonth(y, m1 - 1);
+      final dim = daysInMonth(y, m0);
       for (final d in days) {
         if (d >= 1 && d <= dim) {
-          doneDates.add(DateTime(y, m1, d));
+          doneDates.add(DateTime(y, m0 + 1, d));
         }
       }
     }
@@ -224,6 +225,24 @@ class _HabitDetailSheetState extends State<_HabitDetailSheet> {
     );
   }
 
+  Future<void> _pickReminderTime(
+    BuildContext ctx,
+    PlannerViewModel vm,
+    Habit h,
+  ) async {
+    var initial = TimeOfDay.now();
+    final cur = h.tm;
+    if (cur != null && RegExp(r'^\d{2}:\d{2}$').hasMatch(cur)) {
+      final p = cur.split(':').map(int.parse).toList();
+      initial = TimeOfDay(hour: p[0], minute: p[1]);
+    }
+    final picked = await showTimePicker(context: ctx, initialTime: initial);
+    if (picked == null) return;
+    final tm =
+        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+    vm.updateHabitNotification(h.id, ntf: true, tm: tm);
+  }
+
   @override
   Widget build(BuildContext context) {
     final vm = widget.vm;
@@ -296,15 +315,7 @@ class _HabitDetailSheetState extends State<_HabitDetailSheet> {
                             vm.updateHabitNotification(h.id, clearTime: true);
                             return;
                           }
-                          final picked = await showTimePicker(
-                            context: ctx,
-                            initialTime: TimeOfDay.now(),
-                          );
-                          if (picked != null) {
-                            final tm =
-                                '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-                            vm.updateHabitNotification(h.id, ntf: true, tm: tm);
-                          }
+                          await _pickReminderTime(ctx, vm, h);
                         },
                       ),
                       IconButton(
@@ -329,36 +340,60 @@ class _HabitDetailSheetState extends State<_HabitDetailSheet> {
                     controller: scrollCtrl,
                     padding: const EdgeInsets.all(16),
                     children: [
-                      if (h.ntf == true && h.tm != null)
-                        Container(
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => _pickReminderTime(ctx, vm, h),
+                        child: Container(
                           margin: const EdgeInsets.only(bottom: 12),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 8,
                           ),
                           decoration: BoxDecoration(
-                            color: cs.primaryContainer.withValues(alpha: 0.45),
+                            color: (h.ntf == true && h.tm != null)
+                                ? cs.primaryContainer.withValues(alpha: 0.45)
+                                : cs.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Row(
                             children: [
                               Icon(
-                                Icons.alarm,
-                                size: 16,
+                                (h.ntf == true && h.tm != null)
+                                    ? Icons.alarm
+                                    : Icons.alarm_add_outlined,
+                                size: 18,
                                 color: cs.primary,
                               ),
                               const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  (h.ntf == true && h.tm != null)
+                                      ? 'রিমাইন্ডার: ${stats.frequencyLabel} • ${formatTimeBn(h.tm)}'
+                                      : 'রিমাইন্ডার বন্ধ — সময় সেট করতে ট্যাপ করুন',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: cs.onSurface,
+                                  ),
+                                ),
+                              ),
+                              Icon(Icons.edit_outlined,
+                                  size: 16, color: cs.onSurfaceVariant),
+                              const SizedBox(width: 4),
                               Text(
-                                'রিমাইন্ডার: প্রতিদিন ${formatTimeBn(h.tm)}',
+                                (h.ntf == true && h.tm != null)
+                                    ? 'সময় বদলান'
+                                    : 'সেট করুন',
                                 style: TextStyle(
                                   fontSize: 12,
+                                  color: cs.primary,
                                   fontWeight: FontWeight.w600,
-                                  color: cs.onSurface,
                                 ),
                               ),
                             ],
                           ),
                         ),
+                      ),
                       // Stats grid (2x2)
                       Row(
                         children: [

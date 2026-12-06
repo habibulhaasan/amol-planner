@@ -17,7 +17,12 @@ Future<void> main() async {
   final firestoreService = FirestoreService();
   firestoreService.enableOfflinePersistence();
   final notificationService = NotificationService();
-  await notificationService.init();
+  try {
+    await notificationService.init();
+  } catch (e, st) {
+    // Never let a notification-plugin failure take the whole app down.
+    debugPrint('Notification init failed: $e\n$st');
+  }
 
   final repo = PlannerRepository(
     firestore: firestoreService,

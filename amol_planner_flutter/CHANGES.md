@@ -1,13 +1,9 @@
-# Notification / reminder fixes
+# Round 2 changes
+Copy over the project at the same paths, then `flutter clean && flutter pub get && flutter build apk --release`.
+UNINSTALL the old app first (clears the stale scheduled-notification store that was crashing it).
 
-Not compiled here (no Flutter SDK in my sandbox): run `flutter pub get && flutter analyze && flutter test`.
-No new packages needed.
+- android/app/build.gradle.kts, android/app/proguard-rules.pro  -> crash fix
+- lib/main.dart                                                  -> crash-proof startup
+- lib/ui/features/tracker/habit_detail_sheet.dart                -> current month, edit reminder time, stats fix
 
-Files (copy over your project, same paths):
-- android/app/src/main/AndroidManifest.xml
-- android/app/src/main/kotlin/com/amolplanner/hasan/MainActivity.kt
-- lib/data/services/notification_actions.dart   (NEW)
-- lib/data/services/notification_service.dart
-- lib/data/repositories/planner_repository.dart
-- lib/ui/core/planner_vm.dart
-- lib/ui/features/settings/settings_view.dart
+Plus all files from round 1 (notification_service, notification_actions, manifest, MainActivity, repository, vm, settings_view).
