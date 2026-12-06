@@ -299,23 +299,33 @@ class RemindersView extends StatelessWidget {
                             ),
                           ],
                         ),
-                        DropdownButtonFormField<String>(
-                          initialValue:
-                              reminderSoundPresets.any((s) => s.id == sound)
-                                  ? sound
-                                  : 'darud_ar',
-                          decoration: const InputDecoration(
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                          items: reminderSoundPresets
-                              .map(
-                                (s) => DropdownMenuItem<String>(
-                                  value: s.id,
-                                  child: Text(s.label),
-                                ),
-                              )
-                              .toList(),
+                        Builder(
+                          builder: (_) {
+                            final soundOptions = reminderSoundPresetsFor(
+                              reminderId: existing?.id,
+                              title: titleCtrl.text,
+                            );
+                            final activeSound =
+                                soundOptions.any((s) => s.id == sound)
+                                    ? sound
+                                    : soundOptions.first.id;
+                            return DropdownButtonFormField<String>(
+                              key: ValueKey(
+                                soundOptions.map((s) => s.id).join(','),
+                              ),
+                              initialValue: activeSound,
+                              decoration: const InputDecoration(
+                                border: OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              items: soundOptions
+                                  .map(
+                                    (s) => DropdownMenuItem<String>(
+                                      value: s.id,
+                                      child: Text(s.label),
+                                    ),
+                                  )
+                                  .toList(),
                           onChanged: (v) async {
                             if (v == null) return;
                             if (v != 'custom') {
@@ -348,6 +358,8 @@ class RemindersView extends StatelessWidget {
                               soundUri = uri;
                               soundName = f.name;
                             });
+                          },
+                        );
                           },
                         ),
                         if (sound == 'custom' && soundName != null)

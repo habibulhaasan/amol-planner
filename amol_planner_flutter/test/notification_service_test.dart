@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:amol_planner/data/repositories/planner_repository.dart';
 import 'package:amol_planner/data/services/firestore_service.dart';
 import 'package:amol_planner/data/services/notification_service.dart';
+import 'package:amol_planner/domain/constants.dart';
 import 'package:amol_planner/domain/models.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/services.dart';
@@ -514,6 +515,35 @@ void main() {
 
       repo.stop();
       fs.dispose();
+    });
+  });
+
+  group('Reminder sound preset filtering', () {
+    test('filters preset sounds per reminder category', () {
+      final darud = reminderSoundPresetsFor(
+        reminderId: 'rem_darud',
+        title: 'দরুদ রিমাইন্ডার',
+      ).map((s) => s.id).toList();
+      expect(darud, ['darud_ar', 'darud_bn', 'darud_swa', 'default', 'custom']);
+
+      final istighfar = reminderSoundPresetsFor(
+        reminderId: 'rem_istighfar',
+        title: 'ইস্তিগফার রিমাইন্ডার',
+      ).map((s) => s.id).toList();
+      expect(istighfar, ['istigfar_ar', 'istigfar_ar2', 'default', 'custom']);
+
+      final tasbih = reminderSoundPresetsFor(
+        reminderId: 'rem_tasbih',
+        title: 'তাসবীহ রিমাইন্ডার',
+      ).map((s) => s.id).toList();
+      expect(tasbih, [
+        'subhanallah_ar',
+        'alhamdulillah_ar',
+        'allahu_akbar_ar',
+        'lailaha_illallah_ar',
+        'default',
+        'custom',
+      ]);
     });
   });
 }

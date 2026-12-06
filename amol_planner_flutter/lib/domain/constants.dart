@@ -134,6 +134,28 @@ bool isPresetReminderSound(String id) {
   return reminderSoundPresets.any((s) => s.id == id);
 }
 
+List<ReminderSoundPreset> reminderSoundPresetsFor({
+  String? reminderId,
+  String? title,
+}) {
+  final t = (title ?? '').trim();
+  bool keepPreset(ReminderSoundPreset s) {
+    if (s.id == 'default' || s.id == 'custom') return true;
+    if (reminderId == 'rem_darud' || t.contains('দরুদ')) {
+      return s.id.startsWith('darud_');
+    }
+    if (reminderId == 'rem_istighfar' || t.contains('ইস্তিগফার')) {
+      return s.id.startsWith('istigfar_');
+    }
+    if (reminderId == 'rem_tasbih' || t.contains('তাসবীহ')) {
+      return !s.id.startsWith('darud_') && !s.id.startsWith('istigfar_');
+    }
+    return true;
+  }
+
+  return reminderSoundPresets.where(keepPreset).toList();
+}
+
 String reminderSoundLabel(String id) {
   for (final s in reminderSoundPresets) {
     if (s.id == id) return s.label;
