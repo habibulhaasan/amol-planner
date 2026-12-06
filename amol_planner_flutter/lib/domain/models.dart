@@ -106,6 +106,9 @@ class ZikrReminder {
     this.sound = 'darud_ar',
     this.audioStream = 'notification',
     this.displayMode = 'panel',
+    this.soundUri,
+    this.soundName,
+    this.startAt,
   });
 
   final String id;
@@ -114,7 +117,13 @@ class ZikrReminder {
   int intervalMin;
   String? stopFrom;
   String? stopTo;
+  /// Daily time (HH:mm) of the first reminder; later ones follow every
+  /// [intervalMin]. When null the quiet-range end (or 00:00) is used.
+  String? startAt;
   String sound;
+  /// Content URI of a user-picked sound; used when [sound] == 'custom'.
+  String? soundUri;
+  String? soundName;
   /// 'notification' or 'ring'
   String audioStream;
   /// 'panel' or 'popup'
@@ -132,6 +141,9 @@ class ZikrReminder {
             : 'darud_ar',
         audioStream: m['audioStream'] == 'ring' ? 'ring' : 'notification',
         displayMode: m['displayMode'] == 'popup' ? 'popup' : 'panel',
+        soundUri: m['soundUri'] as String?,
+        soundName: m['soundName'] as String?,
+        startAt: m['startAt'] as String?,
       );
 
   Map<String, dynamic> toJson() => {
@@ -142,11 +154,17 @@ class ZikrReminder {
         if (stopFrom != null && stopFrom!.isNotEmpty) 'stopFrom': stopFrom,
         if (stopTo != null && stopTo!.isNotEmpty) 'stopTo': stopTo,
         'sound': sound,
+        if (soundUri != null && soundUri!.isNotEmpty) 'soundUri': soundUri,
+        if (soundName != null && soundName!.isNotEmpty) 'soundName': soundName,
+        if (startAt != null && startAt!.isNotEmpty) 'startAt': startAt,
         'audioStream': audioStream,
         'displayMode': displayMode,
       };
 
   ZikrReminder clone() => ZikrReminder(
+        soundUri: soundUri,
+        soundName: soundName,
+        startAt: startAt,
         id: id,
         title: title,
         enabled: enabled,

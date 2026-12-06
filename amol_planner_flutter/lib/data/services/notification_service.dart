@@ -746,12 +746,16 @@ class NotificationService {
         if (zikrId > _zikrLast) break;
         final details = await _ensureReminderDetails(
           soundId: r.sound,
+          soundUri: r.soundUri,
           audioStream: r.audioStream,
           displayMode: r.displayMode,
           errors: errors,
         );
         final step = r.intervalMin.clamp(5, 720);
-        final anchor = _parseMinutes(r.stopTo) ?? 0; // start at wake-up time
+        // First reminder of the day: explicit start time, else the end of the
+        // quiet range (wake-up), else midnight.
+        final anchor =
+            _parseMinutes(r.startAt) ?? _parseMinutes(r.stopTo) ?? 0;
         var count = 0;
         for (var k = 0; k * step < 1440; k++) {
           if (count >= perReminderCap || zikrId > _zikrLast) break;
@@ -781,6 +785,7 @@ class NotificationService {
 
   Future<NotificationDetails> _ensureReminderDetails({
     required String soundId,
+    String? soundUri,
     required String audioStream,
     required String displayMode,
     List<String>? errors,
@@ -788,17 +793,32 @@ class NotificationService {
     final isPreset = soundId == 'darud_ar' ||
         soundId == 'darud_bn' ||
         soundId == 'darud_swa';
+    final isCustom =
+        soundId == 'custom' && soundUri != null && soundUri.isNotEmpty;
     final isRing = audioStream == 'ring';
     final isPopup = displayMode == 'popup';
+    // Android freezes a channel's sound once created, so every distinct
+    // sound / stream / display combination gets its own channel id.
+    final soundKey = isPreset
+        ? soundId
+        : isCustom
+            ? 'c${soundUri.hashCode.toUnsigned(32).toRadixString(16)}'
+            : 'default';
     final channelId =
-        'amol_zikr_v2_${isPreset ? soundId : 'default'}_${isRing ? 'ring' : 'notif'}_${isPopup ? 'popup' : 'panel'}';
+        'amol_zikr_v3_${soundKey}_${isRing ? 'ring' : 'notif'}_${isPopup ? 'popup' : 'panel'}';
     final channelName =
-        'রিমাইন্ডার (${reminderSoundLabel(soundId)} · ${isRing ? 'রিং' : 'নোটিফিকেশন'})';
+        'রিমাইন্ডার (${isCustom ? 'নিজের সাউন্ড' : reminderSoundLabel(soundId)} · ${isRing ? 'রিং' : 'নোটিফিকেশন'})';
     final usage = isRing
         ? AudioAttributesUsage.notificationRingtone
         : AudioAttributesUsage.notification;
-    final sound = isPreset ? RawResourceAndroidNotificationSound(soundId) : null;
-    final importance = isPopup ? Importance.max : Importance.defaultImportance;
+    final AndroidNotificationSound? sound = isPreset
+        ? RawResourceAndroidNotificationSound(soundId)
+        : isCustom
+            ? UriAndroidNotificationSound(soundUri)
+            : null;
+    // Always heads-up so the sound is never skipped as a "silent" low-priority
+    // notification on Samsung / Xiaomi.
+    final importance = isPopup ? Importance.max : Importance.high;
 
     try {
       await _backend.createNotificationChannel(
@@ -809,6 +829,7 @@ class NotificationService {
           importance: importance,
           playSound: true,
           sound: sound,
+          enableVibration: true,
           audioAttributesUsage: usage,
         ),
       );
@@ -823,9 +844,10 @@ class NotificationService {
         channelName,
         channelDescription: 'নির্ধারিত বিরতিতে যিকির ও আমলের রিমাইন্ডার',
         importance: importance,
-        priority: isPopup ? Priority.max : Priority.defaultPriority,
+        priority: isPopup ? Priority.max : Priority.high,
         playSound: true,
         sound: sound,
+        enableVibration: true,
         audioAttributesUsage: usage,
         fullScreenIntent: isPopup,
         category: isPopup
@@ -836,16 +858,47 @@ class NotificationService {
     );
   }
 
+  /// Copies a user-picked audio file into the system media store
+  /// (Notifications/AmolPlanner) so the notification system can play it.
+  /// Returns the content:// URI, or null when unsupported (Android < 10).
+  Future<String?> importCustomSound(String path, String displayName) async {
+    try {
+      return await _native.invokeMethod<String>('importSound', {
+        'path': path,
+        'name': displayName,
+      });
+    } catch (e, st) {
+      _logError('Failed importing custom sound', e, st);
+      return null;
+    }
+  }
+
+  /// Posts a REAL notification right now through the same channel the
+  /// reminder will use, so the test reflects the actual sound, volume
+  /// stream and display mode.
   Future<void> testReminderNotification({
     required String title,
     required String soundId,
+    String? soundUri,
     String audioStream = 'notification',
     String displayMode = 'panel',
   }) async {
+    await init();
     try {
-      await _backend.playPresetSound(soundId, audioStream);
+      final details = await _ensureReminderDetails(
+        soundId: soundId,
+        soundUri: soundUri,
+        audioStream: audioStream,
+        displayMode: displayMode,
+      );
+      await _backend.show(
+        id: _debugId + 1,
+        title: 'Amol Planner · $title',
+        body: 'এটি একটি টেস্ট রিমাইন্ডার',
+        notificationDetails: details,
+      );
     } catch (e, st) {
-      _logError('Failed playing sound preview "$soundId"', e, st);
+      _logError('Failed showing test notification', e, st);
     }
   }
 

@@ -5,7 +5,10 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.os.Build
+import android.content.ContentValues
 import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -70,6 +73,18 @@ class MainActivity : FlutterActivity() {
                 }
                 "getLocalTimezone" -> {
                     result.success(TimeZone.getDefault().id)
+                }
+                "importSound" -> {
+                    val path = call.argument<String>("path")
+                    val name = call.argument<String>("name") ?: "sound.mp3"
+                    Thread {
+                        val uri = try {
+                            if (path == null) null else importSoundToMediaStore(path, name)
+                        } catch (e: Exception) {
+                            null
+                        }
+                        runOnUiThread { result.success(uri) }
+                    }.start()
                 }
                 "isIgnoringBatteryOptimizations" -> {
                     val pm = getSystemService(POWER_SERVICE) as PowerManager
@@ -158,5 +173,40 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         stopCurrentSound()
         super.onDestroy()
+    }
+
+    /** Copies a picked audio file into MediaStore (Notifications/AmolPlanner)
+     *  so the system notification service can read it. Android 10+ only. */
+    private fun importSoundToMediaStore(path: String, name: String): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val src = java.io.File(path)
+        if (!src.exists()) return null
+        val ext = name.substringAfterLast('.', "mp3").lowercase()
+        val mime = when (ext) {
+            "mp3" -> "audio/mpeg"
+            "m4a" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "wav" -> "audio/x-wav"
+            "ogg", "oga" -> "audio/ogg"
+            "opus" -> "audio/ogg"
+            else -> "audio/mpeg"
+        }
+        val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val display = "amol_${System.currentTimeMillis()}_$safe"
+        val values = ContentValues().apply {
+            put(MediaStore.Audio.Media.DISPLAY_NAME, display)
+            put(MediaStore.Audio.Media.MIME_TYPE, mime)
+            put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_NOTIFICATIONS + "/AmolPlanner")
+            put(MediaStore.Audio.Media.IS_NOTIFICATION, 1)
+            put(MediaStore.Audio.Media.IS_PENDING, 1)
+        }
+        val resolver = contentResolver
+        val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        resolver.openOutputStream(uri)?.use { out ->
+            src.inputStream().use { it.copyTo(out) }
+        } ?: return null
+        val done = ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }
+        resolver.update(uri, done, null, null)
+        return uri.toString()
     }
 }

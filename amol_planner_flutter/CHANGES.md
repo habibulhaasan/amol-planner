@@ -7,3 +7,10 @@ UNINSTALL the old app first (clears the stale scheduled-notification store that 
 - lib/ui/features/tracker/habit_detail_sheet.dart                -> current month, edit reminder time, stats fix
 
 Plus all files from round 1 (notification_service, notification_actions, manifest, MainActivity, repository, vm, settings_view).
+
+# Round 3 (reminders)
+- lib/domain/models.dart, constants.dart            -> custom sound + start time fields
+- lib/data/services/notification_service.dart       -> new v3 channels (heads-up, per-sound), custom sound, start-time anchor, real test notification
+- lib/ui/core/planner_vm.dart                       -> plumbing
+- lib/ui/features/reminders/reminders_view.dart     -> "pick sound from storage", "first reminder time", "test now"
+- android/.../MainActivity.kt                       -> importSound (MediaStore)

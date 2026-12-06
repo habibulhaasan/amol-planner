@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../../domain/constants.dart';
@@ -29,6 +30,9 @@ class RemindersView extends StatelessWidget {
     String stopFrom = existing?.stopFrom ?? '22:00';
     String stopTo = existing?.stopTo ?? '05:00';
     String sound = existing?.sound ?? 'darud_ar';
+    String? soundUri = existing?.soundUri;
+    String? soundName = existing?.soundName;
+    String? startAt = existing?.startAt;
     String audioStream = existing?.audioStream ?? 'notification';
     String displayMode = existing?.displayMode ?? 'panel';
 
@@ -154,7 +158,37 @@ class RemindersView extends StatelessWidget {
                             }
                           },
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.play_circle_outline, size: 18),
+                          label: Text(
+                            startAt == null
+                                ? 'দিনের প্রথম রিমাইন্ডারের সময়: অটো'
+                                : 'দিনের প্রথম রিমাইন্ডারের সময়: ${formatTimeBn(startAt)}',
+                          ),
+                          onPressed: () async {
+                            final picked = await showTimePicker(
+                              context: ctx,
+                              initialTime: parseTod(
+                                startAt ?? '05:00',
+                                const TimeOfDay(hour: 5, minute: 0),
+                              ),
+                            );
+                            if (picked != null) {
+                              setModalState(() => startAt = fmtTod(picked));
+                            }
+                          },
+                        ),
+                        if (startAt != null)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: () =>
+                                  setModalState(() => startAt = null),
+                              child: const Text('অটো করুন'),
+                            ),
+                          ),
+                        const SizedBox(height: 4),
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const Text(
@@ -237,13 +271,14 @@ class RemindersView extends StatelessWidget {
                                 await vm.testReminderNotification(
                                   title: name,
                                   soundId: sound,
+                                  soundUri: soundUri,
                                   audioStream: audioStream,
                                   displayMode: displayMode,
                                 );
                               },
                               icon: const Icon(Icons.volume_up_outlined,
                                   size: 18),
-                              label: const Text('সাউন্ড টেস্ট'),
+                              label: const Text('এখনই টেস্ট'),
                             ),
                           ],
                         ),
@@ -264,10 +299,58 @@ class RemindersView extends StatelessWidget {
                                 ),
                               )
                               .toList(),
-                          onChanged: (v) {
-                            if (v != null) setModalState(() => sound = v);
+                          onChanged: (v) async {
+                            if (v == null) return;
+                            if (v != 'custom') {
+                              setModalState(() => sound = v);
+                              return;
+                            }
+                            final res = await FilePicker.platform.pickFiles(
+                              type: FileType.audio,
+                              withData: false,
+                            );
+                            final f = (res == null || res.files.isEmpty)
+                                ? null
+                                : res.files.first;
+                            if (f == null || f.path == null) return;
+                            final uri =
+                                await vm.importCustomSound(f.path!, f.name);
+                            if (uri == null) {
+                              if (ctx.mounted) {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                        'সাউন্ড যোগ করা যায়নি (Android ১০ বা তার বেশি প্রয়োজন)'),
+                                  ),
+                                );
+                              }
+                              return;
+                            }
+                            setModalState(() {
+                              sound = 'custom';
+                              soundUri = uri;
+                              soundName = f.name;
+                            });
                           },
                         ),
+                        if (sound == 'custom' && soundName != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Row(
+                              children: [
+                                Icon(Icons.audio_file_outlined,
+                                    size: 16, color: cs.primary),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    soundName!,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         const SizedBox(height: 16),
                         const Text(
                           'কোন ভলিউমে সাউন্ড বাজবে',
@@ -363,6 +446,9 @@ class RemindersView extends StatelessWidget {
                             stopFrom: hasQuietRange ? stopFrom : null,
                             stopTo: hasQuietRange ? stopTo : null,
                             sound: sound,
+                            soundUri: soundUri,
+                            soundName: soundName,
+                            startAt: startAt,
                             audioStream: audioStream,
                             displayMode: displayMode,
                           );
@@ -375,6 +461,10 @@ class RemindersView extends StatelessWidget {
                             stopTo: hasQuietRange ? stopTo : null,
                             clearStopRange: !hasQuietRange,
                             sound: sound,
+                            soundUri: soundUri,
+                            soundName: soundName,
+                            startAt: startAt,
+                            clearStartAt: startAt == null,
                             audioStream: audioStream,
                             displayMode: displayMode,
                           );
@@ -582,7 +672,9 @@ class RemindersView extends StatelessWidget {
                             ),
                           _InfoChip(
                             icon: Icons.music_note_outlined,
-                            label: reminderSoundLabel(r.sound),
+                            label: (r.sound == 'custom' && r.soundName != null)
+                                ? r.soundName!
+                                : reminderSoundLabel(r.sound),
                           ),
                           _InfoChip(
                             icon: r.audioStream == 'ring'

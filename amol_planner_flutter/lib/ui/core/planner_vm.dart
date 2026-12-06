@@ -457,6 +457,9 @@ class PlannerViewModel extends ChangeNotifier {
     String audioStream = 'notification',
     String displayMode = 'panel',
     bool enabled = true,
+    String? soundUri,
+    String? soundName,
+    String? startAt,
   }) {
     final uid = user?.uid;
     final clean = title.trim();
@@ -473,6 +476,9 @@ class PlannerViewModel extends ChangeNotifier {
           sound: sound,
           audioStream: audioStream,
           displayMode: displayMode,
+          soundUri: soundUri,
+          soundName: soundName,
+          startAt: startAt,
         ),
       );
     });
@@ -490,6 +496,10 @@ class PlannerViewModel extends ChangeNotifier {
     String? sound,
     String? audioStream,
     String? displayMode,
+    String? soundUri,
+    String? soundName,
+    String? startAt,
+    bool clearStartAt = false,
   }) {
     final uid = user?.uid;
     if (uid == null) return;
@@ -509,6 +519,13 @@ class PlannerViewModel extends ChangeNotifier {
           if (sound != null) r.sound = sound;
           if (audioStream != null) r.audioStream = audioStream;
           if (displayMode != null) r.displayMode = displayMode;
+          if (soundUri != null) r.soundUri = soundUri;
+          if (soundName != null) r.soundName = soundName;
+          if (clearStartAt) {
+            r.startAt = null;
+          } else if (startAt != null) {
+            r.startAt = startAt;
+          }
           break;
         }
       }
@@ -533,6 +550,9 @@ class PlannerViewModel extends ChangeNotifier {
     }
     return granted;
   }
+
+  Future<String?> importCustomSound(String path, String name) =>
+      _ntf.importCustomSound(path, name);
 
   Future<bool> isIgnoringBatteryOptimizations() =>
       _ntf.isIgnoringBatteryOptimizations();
@@ -575,12 +595,14 @@ class PlannerViewModel extends ChangeNotifier {
   Future<void> testReminderNotification({
     required String title,
     required String soundId,
+    String? soundUri,
     String audioStream = 'notification',
     String displayMode = 'panel',
   }) =>
       _ntf.testReminderNotification(
         title: title,
         soundId: soundId,
+        soundUri: soundUri,
         audioStream: audioStream,
         displayMode: displayMode,
       );

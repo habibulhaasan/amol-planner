@@ -119,6 +119,7 @@ const List<ReminderSoundPreset> reminderSoundPresets = [
   ReminderSoundPreset(id: 'darud_bn', label: 'দরুদ ধ্বনি (বাংলা)'),
   ReminderSoundPreset(id: 'darud_swa', label: 'মৃদু তাসবীহ সুর'),
   ReminderSoundPreset(id: 'default', label: 'ডিফল্ট নোটিফিকেশন সাউন্ড'),
+  ReminderSoundPreset(id: 'custom', label: 'স্টোরেজ থেকে নিজের সাউন্ড'),
 ];
 
 String reminderSoundLabel(String id) {
