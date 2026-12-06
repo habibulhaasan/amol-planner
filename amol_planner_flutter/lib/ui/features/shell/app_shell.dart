@@ -38,6 +38,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       widget.vm.resyncNotifications();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      widget.vm.flushPending();
     }
   }
 
@@ -175,6 +178,61 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       ),
       body: Column(
         children: [
+          if (!vm.persistenceStatus.enabled &&
+              vm.persistenceStatus.error != null)
+            Material(
+              color: cs.errorContainer,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.storage_outlined,
+                        size: 18, color: cs.onErrorContainer),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        vm.persistenceStatus.error!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onErrorContainer,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (vm.error != null)
+            Material(
+              color: cs.errorContainer,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.cloud_off_outlined,
+                        size: 18, color: cs.onErrorContainer),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        vm.error!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: cs.onErrorContainer,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: vm.retryPendingWrites,
+                      child: const Text('পুনরায় চেষ্টা'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           if (vm.cfg.ntf && vm.notificationSync?.usedInexactFallback == true)
             Material(
               color: cs.errorContainer,

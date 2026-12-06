@@ -14,7 +14,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
 
-  final firestoreService = FirestoreService()..enableOfflinePersistence();
+  final firestoreService = FirestoreService();
+  firestoreService.enableOfflinePersistence();
   final notificationService = NotificationService();
   await notificationService.init();
 

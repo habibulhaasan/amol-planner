@@ -13,7 +13,7 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { produce, type Draft } from "immer";
 import { collection, doc, onSnapshot, setDoc } from "firebase/firestore";
-import { getDb } from "@/lib/firebase";
+import { getDb, getPersistenceStatus } from "@/lib/firebase";
 import type { CalState, Category, Config, Habit, MonthState } from "@/lib/types";
 import { buildDefaultConfig, normalizeCal, normalizeConfig, normalizeMonth } from "@/lib/defaults";
 import { monthKey } from "@/lib/utils";
@@ -49,10 +49,14 @@ const Ctx = createContext<PlannerApi | null>(null);
 export function PlannerProvider({ uid, children }: { uid: string; children: ReactNode }) {
   const store = useRef({ cfg: buildDefaultConfig(), months: {} as Record<string, MonthState>, cal: {} as Record<string, CalState> }).current;
   const timers = useRef(new Map<string, number>()).current;
+  const retryTimers = useRef(new Map<string, number>()).current;
+  const retryAttempts = useRef(new Map<string, number>()).current;
+  const writeSeq = useRef(new Map<string, number>()).current;
   const dirty = useRef(new Set<string>()).current;
   const [ver, bump] = useReducer((x: number) => x + 1, 0);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [persistenceWarn, setPersistenceWarn] = useState<string | null>(null);
 
   const actions = useMemo(() => {
     const pathOf = (kind: Kind, key: string) =>
@@ -60,28 +64,55 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
 
     const flush = async (id: string) => {
       timers.delete(id);
+      const oldRetry = retryTimers.get(id);
+      if (oldRetry) {
+        clearTimeout(oldRetry);
+        retryTimers.delete(id);
+      }
+      const seq = writeSeq.get(id) || 0;
       const [kind, key] = id.split("|") as [Kind, string];
       const data = kind === "cfg" ? store.cfg : kind === "h" ? store.months[key] : store.cal[key];
       if (!data) return;
       try {
         await setDoc(pathOf(kind, key), JSON.parse(JSON.stringify(data)));
+        if ((writeSeq.get(id) || 0) === seq) {
+          dirty.delete(id);
+          retryAttempts.delete(id);
+          if (dirty.size === 0) setError(null);
+        }
       } catch (e: any) {
         setError(e?.message || "Firestore write failed");
-      } finally {
-        if (!timers.has(id)) dirty.delete(id);
+        if ((writeSeq.get(id) || 0) === seq) {
+          const attempt = (retryAttempts.get(id) || 0) + 1;
+          retryAttempts.set(id, attempt);
+          const delayMs = Math.min(30000, 3000 * Math.pow(2, Math.min(attempt - 1, 3)));
+          retryTimers.set(
+            id,
+            window.setTimeout(() => {
+              retryTimers.delete(id);
+              if ((writeSeq.get(id) || 0) === seq) void flush(id);
+            }, delayMs)
+          );
+        }
       }
     };
     const queue = (kind: Kind, key: string) => {
       const id = kind + "|" + key;
       dirty.add(id);
+      writeSeq.set(id, (writeSeq.get(id) || 0) + 1);
       const old = timers.get(id);
       if (old) clearTimeout(old);
+      const oldRetry = retryTimers.get(id);
+      if (oldRetry) {
+        clearTimeout(oldRetry);
+        retryTimers.delete(id);
+      }
       timers.set(id, window.setTimeout(() => flush(id), SAVE_DELAY));
     };
     const flushAll = () => {
       Array.from(timers.keys()).forEach((id) => {
         clearTimeout(timers.get(id));
-        flush(id);
+        void flush(id);
       });
     };
 
@@ -131,6 +162,10 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
   // Real-time listeners
   useEffect(() => {
     const db = getDb();
+    const pStatus = getPersistenceStatus();
+    if (pStatus.mode === "memory-fallback" && pStatus.error) {
+      setPersistenceWarn(pStatus.error);
+    }
     const got = { cfg: false, h: false, c: false };
     const done = (k: keyof typeof got) => {
       got[k] = true;
@@ -181,6 +216,8 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
     document.addEventListener("visibilitychange", onHide);
     return () => {
       actions.flushAll();
+      Array.from(retryTimers.values()).forEach((t) => clearTimeout(t));
+      retryTimers.clear();
       unsubs.forEach((u) => u());
       window.removeEventListener("pagehide", actions.flushAll);
       document.removeEventListener("visibilitychange", onHide);
@@ -246,6 +283,7 @@ export function PlannerProvider({ uid, children }: { uid: string; children: Reac
   if (!ready) return <div className="center-screen"><div className="spin" aria-label="লোড হচ্ছে" /></div>;
   return (
     <Ctx.Provider value={value}>
+      {persistenceWarn && <div className="errbar" role="alert">⚠ {persistenceWarn}</div>}
       {error && <div className="errbar" role="alert">⚠ {error}</div>}
       {children}
     </Ctx.Provider>

@@ -1,11 +1,21 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
+import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../domain/models.dart';
 import '../services/firestore_service.dart';
 import '../services/notification_service.dart';
+
+class _PendingTarget {
+  const _PendingTarget(this.uid, this.kind, this.key);
+  final String uid;
+  final String kind;
+  final String key;
+}
 
 class PlannerRepository {
   PlannerRepository({
@@ -26,20 +36,33 @@ class PlannerRepository {
   String? error;
   NotificationSyncResult? lastNotificationSync;
 
+  PersistenceStatus get persistenceStatus => _fs.persistenceStatus;
+  int get dirtyCount => _dirty.length;
+
   final _subs = <StreamSubscription<dynamic>>[];
-  final _pendingTimers = <String, Timer>{};
+  final _retryTimers = <String, Timer>{};
+  final _retryTargets = <String, _PendingTarget>{};
+  final _retryAttempts = <String, int>{};
+  final _writeSeq = <String, int>{};
   final _dirty = <String>{};
+  final _inFlight = <Future<void>>{};
+
+  String? _activeUid;
   bool _gotCfg = false, _gotH = false, _gotC = false;
+  bool _cfgPending = false, _hPending = false, _cPending = false;
   void Function()? _onUpdate;
 
   void start(String uid, void Function() onUpdate) {
     stop();
+    _activeUid = uid;
     _onUpdate = onUpdate;
     _gotCfg = _gotH = _gotC = false;
+    _cfgPending = _hPending = _cPending = false;
     ready = false;
     error = null;
 
     void checkReady() {
+      if (_activeUid != uid) return;
       if (_gotCfg && _gotH && _gotC) {
         ready = true;
       }
@@ -49,23 +72,27 @@ class PlannerRepository {
     _subs.add(
       _fs.watchConfig(uid).listen(
         (snap) {
+          if (_activeUid != uid) return;
           final meta = snap.metadata;
           if (snap.exists) {
             if (!_dirty.contains('cfg') && !meta.hasPendingWrites) {
               config = PlannerConfig.fromJson(snap.data());
             }
           } else if (!meta.isFromCache) {
-            _queueSave(uid, 'cfg', 'config');
+            _submitNow(uid, 'cfg', 'config');
           }
           _gotCfg = true;
-          _recomputePending(cfgPending: meta.hasPendingWrites);
+          _cfgPending = meta.hasPendingWrites;
+          _recomputePending();
           if (_gotCfg && _gotC) {
             unawaited(_syncNotifications());
           }
           checkReady();
         },
-        onError: (e) {
-          error = e.toString();
+        onError: (e, st) {
+          if (_activeUid != uid) return;
+          error = FirestoreService.describeError(e);
+          developer.log('watchConfig error', name: 'PlannerRepository', error: e, stackTrace: st);
           _gotCfg = true;
           if (_gotCfg && _gotC) {
             unawaited(_syncNotifications());
@@ -78,6 +105,7 @@ class PlannerRepository {
     _subs.add(
       _fs.watchHabits(uid).listen(
         (snap) {
+          if (_activeUid != uid) return;
           for (final c in snap.docChanges) {
             final key = c.doc.id;
             if (_dirty.contains('h|$key') || c.doc.metadata.hasPendingWrites) {
@@ -90,11 +118,14 @@ class PlannerRepository {
             }
           }
           _gotH = true;
-          hasPendingWrites = snap.metadata.hasPendingWrites || _dirty.isNotEmpty;
+          _hPending = snap.metadata.hasPendingWrites;
+          _recomputePending();
           checkReady();
         },
-        onError: (e) {
-          error = e.toString();
+        onError: (e, st) {
+          if (_activeUid != uid) return;
+          error = FirestoreService.describeError(e);
+          developer.log('watchHabits error', name: 'PlannerRepository', error: e, stackTrace: st);
           _gotH = true;
           checkReady();
         },
@@ -104,6 +135,7 @@ class PlannerRepository {
     _subs.add(
       _fs.watchCalendar(uid).listen(
         (snap) {
+          if (_activeUid != uid) return;
           for (final c in snap.docChanges) {
             final key = c.doc.id;
             if (_dirty.contains('c|$key') || c.doc.metadata.hasPendingWrites) {
@@ -116,14 +148,17 @@ class PlannerRepository {
             }
           }
           _gotC = true;
-          hasPendingWrites = snap.metadata.hasPendingWrites || _dirty.isNotEmpty;
+          _cPending = snap.metadata.hasPendingWrites;
+          _recomputePending();
           if (_gotCfg && _gotC) {
             unawaited(_syncNotifications());
           }
           checkReady();
         },
-        onError: (e) {
-          error = e.toString();
+        onError: (e, st) {
+          if (_activeUid != uid) return;
+          error = FirestoreService.describeError(e);
+          developer.log('watchCalendar error', name: 'PlannerRepository', error: e, stackTrace: st);
           _gotC = true;
           if (_gotCfg && _gotC) {
             unawaited(_syncNotifications());
@@ -134,25 +169,66 @@ class PlannerRepository {
     );
   }
 
-  void _recomputePending({bool cfgPending = false}) {
-    hasPendingWrites = cfgPending || _dirty.isNotEmpty;
+  void _recomputePending() {
+    hasPendingWrites = _cfgPending || _hPending || _cPending || _dirty.isNotEmpty;
+  }
+
+  /// Flushes any queued retry writes for the current user before tearing down.
+  Future<void> flushPending() async {
+    final ids = _retryTimers.keys.toList();
+    for (final id in ids) {
+      _retryTimers.remove(id)?.cancel();
+      final target = _retryTargets[id];
+      if (target != null && target.uid == _activeUid) {
+        await _executeWrite(target.uid, target.kind, target.key);
+      }
+    }
+    if (_inFlight.isNotEmpty) {
+      await Future.wait(_inFlight.toList());
+    }
+  }
+
+  void retryPendingWrites() {
+    final uid = _activeUid;
+    if (uid == null) return;
+    final ids = _retryTargets.keys.toList();
+    for (final id in ids) {
+      _retryTimers.remove(id)?.cancel();
+      final target = _retryTargets[id];
+      if (target != null && target.uid == uid) {
+        _retryAttempts[id] = 0;
+        unawaited(_executeWrite(target.uid, target.kind, target.key));
+      }
+    }
   }
 
   void stop() {
+    // Submit any scheduled retry writes immediately before clearing user state,
+    // so Firestore's persistent offline queue captures them under the old UID.
+    final pendingIds = _retryTimers.keys.toList();
+    for (final id in pendingIds) {
+      _retryTimers.remove(id)?.cancel();
+      final target = _retryTargets.remove(id);
+      if (target != null && target.uid == _activeUid) {
+        unawaited(_executeWrite(target.uid, target.kind, target.key));
+      }
+    }
+    _activeUid = null;
     _onUpdate = null;
     for (final s in _subs) {
       s.cancel();
     }
     _subs.clear();
-    for (final t in _pendingTimers.values) {
-      t.cancel();
-    }
-    _pendingTimers.clear();
+    _retryTargets.clear();
+    _retryAttempts.clear();
+    _writeSeq.clear();
     _dirty.clear();
     months.clear();
     calendar.clear();
     config = PlannerConfig();
     _gotCfg = _gotH = _gotC = false;
+    _cfgPending = _hPending = _cPending = false;
+    hasPendingWrites = false;
     ready = false;
     lastNotificationSync = null;
   }
@@ -167,9 +243,10 @@ class PlannerRepository {
       monthOf(y, m0).cats ?? config.cats;
 
   void updateConfig(String uid, void Function(PlannerConfig c) fn) {
+    if (_activeUid != null && _activeUid != uid) return;
     fn(config);
-    _queueSave(uid, 'cfg', 'config');
-    _syncNotifications();
+    _submitNow(uid, 'cfg', 'config');
+    unawaited(_syncNotifications());
   }
 
   void updateMonth(
@@ -178,18 +255,20 @@ class PlannerRepository {
     int m0,
     void Function(MonthState s) fn,
   ) {
+    if (_activeUid != null && _activeUid != uid) return;
     final key = monthKey(y, m0);
     final s = months.putIfAbsent(key, () => MonthState());
     fn(s);
-    _queueSave(uid, 'h', key);
+    _submitNow(uid, 'h', key);
   }
 
   void updateCal(String uid, int y, int m0, void Function(CalState c) fn) {
+    if (_activeUid != null && _activeUid != uid) return;
     final key = monthKey(y, m0);
     final c = calendar.putIfAbsent(key, () => CalState());
     fn(c);
-    _queueSave(uid, 'c', key);
-    _syncNotifications();
+    _submitNow(uid, 'c', key);
+    unawaited(_syncNotifications());
   }
 
   Future<NotificationSyncResult?> resyncNotifications() => _syncNotifications();
@@ -217,6 +296,7 @@ class PlannerRepository {
   }
 
   void importBackupJson(String uid, String rawJson) {
+    if (_activeUid != null && _activeUid != uid) return;
     final decoded = jsonDecode(rawJson);
     if (decoded is! Map) throw const FormatException('Invalid backup JSON');
     final map = Map<String, dynamic>.from(decoded);
@@ -224,14 +304,14 @@ class PlannerRepository {
       config = PlannerConfig.fromJson(
         Map<String, dynamic>.from(map['config'] as Map),
       );
-      _queueSave(uid, 'cfg', 'config');
+      _submitNow(uid, 'cfg', 'config');
     }
     if (map['habits'] is Map) {
       (map['habits'] as Map).forEach((k, v) {
         if (v is Map) {
           months[k.toString()] =
               MonthState.fromJson(Map<String, dynamic>.from(v));
-          _queueSave(uid, 'h', k.toString());
+          _submitNow(uid, 'h', k.toString());
         }
       });
     }
@@ -240,38 +320,92 @@ class PlannerRepository {
         if (v is Map) {
           calendar[k.toString()] =
               CalState.fromJson(Map<String, dynamic>.from(v));
-          _queueSave(uid, 'c', k.toString());
+          _submitNow(uid, 'c', k.toString());
         }
       });
     }
-    _syncNotifications();
+    unawaited(_syncNotifications());
   }
 
-  void _queueSave(String uid, String kind, String key) {
+  void _submitNow(String uid, String kind, String key) {
     final id = kind == 'cfg' ? 'cfg' : '$kind|$key';
     _dirty.add(id);
-    hasPendingWrites = true;
-    _pendingTimers[id]?.cancel();
-    _pendingTimers[id] = Timer(const Duration(milliseconds: 350), () async {
-      _pendingTimers.remove(id);
+    _writeSeq[id] = (_writeSeq[id] ?? 0) + 1;
+    _retryTimers.remove(id)?.cancel();
+    _retryTargets[id] = _PendingTarget(uid, kind, key);
+    _retryAttempts[id] = 0;
+    _recomputePending();
+    unawaited(_executeWrite(uid, kind, key));
+  }
+
+  Future<void> _executeWrite(String uid, String kind, String key) {
+    final id = kind == 'cfg' ? 'cfg' : '$kind|$key';
+    final seq = _writeSeq[id] ?? 0;
+
+    Map<String, dynamic>? payload;
+    if (kind == 'cfg') {
+      payload = config.toJson();
+    } else if (kind == 'h') {
+      payload = months[key]?.toJson();
+    } else {
+      payload = calendar[key]?.toJson();
+    }
+    if (payload == null) return Future.value();
+
+    late final Future<void> op;
+    op = () async {
       try {
         if (kind == 'cfg') {
-          await _fs.saveConfig(uid, config.toJson());
+          await _fs.saveConfig(uid, payload!);
         } else if (kind == 'h') {
-          final data = months[key];
-          if (data != null) await _fs.saveMonth(uid, key, data.toJson());
+          await _fs.saveMonth(uid, key, payload!);
         } else {
-          final data = calendar[key];
-          if (data != null) await _fs.saveCalendar(uid, key, data.toJson());
+          await _fs.saveCalendar(uid, key, payload!);
         }
-      } catch (e) {
-        error = e.toString();
-      } finally {
-        if (!_pendingTimers.containsKey(id)) {
+
+        // Only clear dirty/error if this user is still active and no newer edit
+        // superseded this write while it was in flight.
+        if (_activeUid == uid && _writeSeq[id] == seq) {
           _dirty.remove(id);
-          hasPendingWrites = _dirty.isNotEmpty;
+          _retryTargets.remove(id);
+          _retryAttempts.remove(id);
+          if (_dirty.isEmpty) error = null;
+          _recomputePending();
+          _onUpdate?.call();
         }
+      } catch (e, st) {
+        developer.log(
+          'Firestore write failed for $id (uid=$uid)',
+          name: 'PlannerRepository',
+          level: 1000,
+          error: e,
+          stackTrace: st,
+        );
+        debugPrint('[PlannerRepository] Write failed ($id): $e');
+
+        // Preserve dirty state and schedule retry if still the latest edit for active user.
+        if (_activeUid == uid && _writeSeq[id] == seq) {
+          error = FirestoreService.describeError(e);
+          final attempt = (_retryAttempts[id] ?? 0) + 1;
+          _retryAttempts[id] = attempt;
+          _recomputePending();
+          _onUpdate?.call();
+
+          final delaySec = math.min(30, 3 * (1 << math.min(attempt - 1, 3)));
+          _retryTimers[id]?.cancel();
+          _retryTimers[id] = Timer(Duration(seconds: delaySec), () {
+            _retryTimers.remove(id);
+            if (_activeUid == uid && _writeSeq[id] == seq) {
+              unawaited(_executeWrite(uid, kind, key));
+            }
+          });
+        }
+      } finally {
+        _inFlight.remove(op);
       }
-    });
+    }();
+
+    _inFlight.add(op);
+    return op;
   }
 }

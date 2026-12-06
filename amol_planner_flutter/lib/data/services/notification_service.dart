@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
@@ -169,6 +170,21 @@ class _FlutterNotificationBackend implements NotificationBackend {
   }
 }
 
+class _SyncRequest {
+  _SyncRequest({
+    required this.enabled,
+    required this.config,
+    required this.calendar,
+    this.nowOverride,
+  }) : completer = Completer<NotificationSyncResult>();
+
+  final bool enabled;
+  final PlannerConfig config;
+  final Map<String, CalState> calendar;
+  final DateTime? nowOverride;
+  final Completer<NotificationSyncResult> completer;
+}
+
 class NotificationService {
   NotificationService({NotificationBackend? backend})
       : _backend = backend ??
@@ -180,6 +196,8 @@ class NotificationService {
   final NotificationBackend _backend;
   bool _initialized = false;
   static bool _tzInitialized = false;
+  Future<void>? _activeSync;
+  _SyncRequest? _queuedSync;
 
   NotificationSyncResult? lastSyncResult;
 
@@ -266,13 +284,83 @@ class NotificationService {
     return requestNotificationPermission();
   }
 
+  /// Serializes and coalesces concurrent sync calls so an overlapping sync
+  /// never cancels another sync's newly scheduled notifications.
   Future<NotificationSyncResult> syncScheduledTasks({
+    required bool enabled,
+    required PlannerConfig config,
+    required Map<String, CalState> calendar,
+    DateTime? nowOverride,
+  }) {
+    final req = _SyncRequest(
+      enabled: enabled,
+      config: config,
+      calendar: calendar,
+      nowOverride: nowOverride,
+    );
+
+    if (_activeSync != null) {
+      // Coalesce any older queued request: resolve it with the same trailing
+      // sync result once the latest state finishes syncing.
+      final prev = _queuedSync;
+      _queuedSync = req;
+      if (prev != null && !prev.completer.isCompleted) {
+        req.completer.future.then(
+          (res) {
+            if (!prev.completer.isCompleted) prev.completer.complete(res);
+          },
+          onError: (Object e, StackTrace st) {
+            if (!prev.completer.isCompleted) prev.completer.completeError(e, st);
+          },
+        );
+      }
+      return req.completer.future;
+    }
+
+    _activeSync = _drainSyncQueue(req);
+    return req.completer.future;
+  }
+
+  Future<void> _drainSyncQueue(_SyncRequest initial) async {
+    _SyncRequest? current = initial;
+    try {
+      while (current != null) {
+        final req = current;
+        try {
+          final res = await _performSync(
+            enabled: req.enabled,
+            config: req.config,
+            calendar: req.calendar,
+            nowOverride: req.nowOverride,
+          );
+          if (!req.completer.isCompleted) {
+            req.completer.complete(res);
+          }
+        } catch (e, st) {
+          if (!req.completer.isCompleted) {
+            req.completer.completeError(e, st);
+          }
+        }
+        current = _queuedSync;
+        _queuedSync = null;
+      }
+    } finally {
+      _activeSync = null;
+    }
+  }
+
+  Future<NotificationSyncResult> _performSync({
     required bool enabled,
     required PlannerConfig config,
     required Map<String, CalState> calendar,
     DateTime? nowOverride,
   }) async {
     await init();
+    // Refresh device timezone in case timezone or DST changed while running.
+    final nativeTz = await _backend.getLocalTimezone();
+    if (nativeTz != null && nativeTz.isNotEmpty) {
+      configureLocalTimezone(ianaId: nativeTz);
+    }
     final errors = <String>[];
 
     try {
@@ -438,42 +526,48 @@ class NotificationService {
     }
 
     // 4. Dedicated Zikr / Custom Interval Reminders: IDs 600..999
-    // Strictly schedules future slots (> now) over a 24h horizon, skipping quiet hours.
+    // Strictly schedules future slots (> now) over a 72h horizon, skipping quiet hours,
+    // while fairly distributing IDs within Android's alarm budget.
     var zikrNotifId = 600;
-    final horizon = now.add(const Duration(hours: 24));
-    for (final r in config.reminders) {
-      if (!r.enabled || zikrNotifId > 999) continue;
-      final details = await _ensureReminderDetails(
-        soundId: r.sound,
-        audioStream: r.audioStream,
-        displayMode: r.displayMode,
-        errors: errors,
-      );
-      final step = Duration(minutes: r.intervalMin.clamp(5, 720));
-      var slot = now.add(step);
-      var countForReminder = 0;
-      while (slot.isBefore(horizon) &&
-          countForReminder < 24 &&
-          zikrNotifId <= 999) {
-        if (slot.isAfter(now) && !isInQuietRange(slot, r.stopFrom, r.stopTo)) {
-          try {
-            await _backend.zonedSchedule(
-              id: zikrNotifId++,
-              title: 'Amol Planner · ${r.title}',
-              body: 'এখন ${r.title}-এর সময় হয়েছে',
-              scheduledDate: tz.TZDateTime.from(slot, tz.local),
-              notificationDetails: details,
-              androidScheduleMode: scheduleMode,
-            );
-            scheduledCount++;
-            countForReminder++;
-          } catch (e, st) {
-            failedCount++;
-            _logError('Failed scheduling zikr reminder "${r.title}"', e, st);
-            errors.add('zikr(${r.title}): $e');
+    final activeReminders = config.reminders.where((r) => r.enabled).toList();
+    if (activeReminders.isNotEmpty) {
+      final horizon = now.add(const Duration(hours: 72));
+      final perReminderCap =
+          (400 ~/ activeReminders.length).clamp(12, 72);
+      for (final r in activeReminders) {
+        if (zikrNotifId > 999) break;
+        final details = await _ensureReminderDetails(
+          soundId: r.sound,
+          audioStream: r.audioStream,
+          displayMode: r.displayMode,
+          errors: errors,
+        );
+        final step = Duration(minutes: r.intervalMin.clamp(5, 720));
+        var slot = now.add(step);
+        var countForReminder = 0;
+        while (slot.isBefore(horizon) &&
+            countForReminder < perReminderCap &&
+            zikrNotifId <= 999) {
+          if (slot.isAfter(now) && !isInQuietRange(slot, r.stopFrom, r.stopTo)) {
+            try {
+              await _backend.zonedSchedule(
+                id: zikrNotifId++,
+                title: 'Amol Planner · ${r.title}',
+                body: 'এখন ${r.title}-এর সময় হয়েছে',
+                scheduledDate: tz.TZDateTime.from(slot, tz.local),
+                notificationDetails: details,
+                androidScheduleMode: scheduleMode,
+              );
+              scheduledCount++;
+              countForReminder++;
+            } catch (e, st) {
+              failedCount++;
+              _logError('Failed scheduling zikr reminder "${r.title}"', e, st);
+              errors.add('zikr(${r.title}): $e');
+            }
           }
+          slot = slot.add(step);
         }
-        slot = slot.add(step);
       }
     }
 

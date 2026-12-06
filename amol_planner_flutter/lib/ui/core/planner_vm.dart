@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../data/repositories/planner_repository.dart';
 import '../../data/services/auth_service.dart';
+import '../../data/services/firestore_service.dart';
 import '../../data/services/notification_service.dart';
 import '../../domain/models.dart';
 
@@ -44,6 +45,7 @@ class PlannerViewModel extends ChangeNotifier {
   bool get ready => _repo.ready;
   bool get hasPendingWrites => _repo.hasPendingWrites;
   String? get error => _repo.error;
+  PersistenceStatus get persistenceStatus => _repo.persistenceStatus;
   NotificationSyncResult? get notificationSync => _repo.lastNotificationSync;
   Map<String, CalState> get allCalendar => _repo.calendar;
   Map<String, MonthState> get allMonths => _repo.months;
@@ -53,6 +55,9 @@ class PlannerViewModel extends ChangeNotifier {
       final isOnline = res.any((r) => r != ConnectivityResult.none);
       if (online != isOnline) {
         online = isOnline;
+        if (isOnline) {
+          _repo.retryPendingWrites();
+        }
         notifyListeners();
       }
     });
@@ -585,7 +590,14 @@ class PlannerViewModel extends ChangeNotifier {
 
   Future<void> signInGuest() => _auth.signInAsGuest();
 
-  Future<void> signOut() => _auth.signOut();
+  Future<void> flushPending() => _repo.flushPending();
+
+  void retryPendingWrites() => _repo.retryPendingWrites();
+
+  Future<void> signOut() async {
+    await _repo.flushPending();
+    await _auth.signOut();
+  }
 
   @override
   void dispose() {

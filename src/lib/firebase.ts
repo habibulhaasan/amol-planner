@@ -20,9 +20,15 @@ const firebaseConfig = {
 
 export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
 
+export interface PersistenceStatus {
+  mode: "persistent" | "memory-fallback";
+  error?: string;
+}
+
 let _app: FirebaseApp | undefined;
 let _auth: Auth | undefined;
 let _db: Firestore | undefined;
+let _persistenceStatus: PersistenceStatus = { mode: "persistent" };
 
 export function getFirebaseApp(): FirebaseApp {
   if (typeof window === "undefined") throw new Error("Firebase client SDK is browser-only here");
@@ -35,7 +41,11 @@ export function getAuthInstance(): Auth {
   return _auth;
 }
 
-/** Firestore with offline persistence (works like the old localStorage version, then syncs). */
+export function getPersistenceStatus(): PersistenceStatus {
+  return _persistenceStatus;
+}
+
+/** Firestore with offline persistence (reports fallback explicitly if IndexedDB persistence fails). */
 export function getDb(): Firestore {
   if (!_db) {
     const app = getFirebaseApp();
@@ -44,8 +54,18 @@ export function getDb(): Firestore {
         localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
         ignoreUndefinedProperties: true,
       });
-    } catch {
-      _db = getFirestore(app); // already initialised (HMR) or persistence unsupported
+      _persistenceStatus = { mode: "persistent" };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      _db = getFirestore(app);
+      // Ignore HMR re-init error when Firestore was already initialized with persistent cache
+      if (!/already been called/i.test(msg)) {
+        console.warn("[firebase] Offline persistence unavailable, falling back to memory cache:", msg);
+        _persistenceStatus = {
+          mode: "memory-fallback",
+          error: `অফলাইন পারসিস্টেন্স চালু করা যায়নি (${msg})। ট্যাব বন্ধ করলে অসংরক্ষিত পরিবর্তন হারাতে পারে।`,
+        };
+      }
     }
   }
   return _db;
