@@ -551,6 +551,24 @@ class PlannerViewModel extends ChangeNotifier {
     return granted;
   }
 
+  Future<void> previewSound({
+    required String soundId,
+    String? soundUri,
+    required String audioStream,
+  }) =>
+      _ntf.previewSound(
+        soundId: soundId,
+        soundUri: soundUri,
+        audioStream: audioStream,
+      );
+
+  Future<ReminderHealth> reminderHealth() => _ntf.reminderHealth();
+
+  Future<void> forceResyncNotifications() async {
+    await _repo.resyncNotifications();
+    notifyListeners();
+  }
+
   Future<String?> importCustomSound(String path, String name) =>
       _ntf.importCustomSound(path, name);
 

@@ -198,6 +198,22 @@ class _SyncRequest {
 }
 
 
+class ReminderHealth {
+  const ReminderHealth({
+    required this.notificationsAllowed,
+    required this.exactAlarmsAllowed,
+    required this.batteryUnrestricted,
+    required this.pendingReminderAlarms,
+    required this.pendingTotal,
+  });
+
+  final bool notificationsAllowed;
+  final bool exactAlarmsAllowed;
+  final bool batteryUnrestricted;
+  final int pendingReminderAlarms;
+  final int pendingTotal;
+}
+
 class _Planned {
   _Planned({
     required this.kind,
@@ -208,8 +224,10 @@ class _Planned {
     required this.details,
     this.match,
     this.payload,
+    this.alarmClock = false,
   });
 
+  final bool alarmClock;
   final String kind;
   final int id;
   final String title;
@@ -220,7 +238,7 @@ class _Planned {
   final String? payload;
 
   String get fingerprint =>
-      '$kind|$id|${when.millisecondsSinceEpoch}|$title|$body|${match?.name}|${payload ?? ''}';
+      '$kind|$id|${when.millisecondsSinceEpoch}|$title|$body|${match?.name}|${payload ?? ''}|$alarmClock';
 }
 
 class NotificationService {
@@ -582,7 +600,9 @@ class NotificationService {
           body: p.body,
           scheduledDate: tz.TZDateTime.from(p.when, tz.local),
           notificationDetails: p.details,
-          androidScheduleMode: scheduleMode,
+          androidScheduleMode: (p.alarmClock && exactPermitted)
+              ? AndroidScheduleMode.alarmClock
+              : scheduleMode,
           matchDateTimeComponents: p.match,
           payload: p.payload,
         );
@@ -770,6 +790,9 @@ class NotificationService {
             when: _nextOccurrence(now, minute ~/ 60, minute % 60),
             details: details,
             match: DateTimeComponents.time,
+            // Short intervals (<= 15 min) are throttled by Android's Doze
+            // (max ~1 exact alarm / 9 min). Alarm-clock alarms are exempt.
+            alarmClock: step <= 15,
           ));
           count++;
         }
@@ -855,6 +878,44 @@ class NotificationService {
             : AndroidNotificationCategory.reminder,
         visibility: NotificationVisibility.public,
       ),
+    );
+  }
+
+  /// Plays the selected sound immediately (no notification), on the
+  /// volume stream chosen in the reminder settings.
+  Future<void> previewSound({
+    required String soundId,
+    String? soundUri,
+    required String audioStream,
+  }) async {
+    try {
+      await _native.invokeMethod<void>('playSound', {
+        'soundId': soundId,
+        'soundUri': soundUri,
+        'audioStream': audioStream,
+      });
+    } catch (e, st) {
+      _logError('Failed previewing sound', e, st);
+    }
+  }
+
+  /// Snapshot used by the reminders screen to explain why alarms may not fire.
+  Future<ReminderHealth> reminderHealth() async {
+    await init();
+    var pendingReminders = 0;
+    var pendingTotal = 0;
+    try {
+      final pending = await _backend.pendingNotificationRequests();
+      pendingTotal = pending.length;
+      pendingReminders =
+          pending.where((p) => p.id >= _zikrFirst && p.id <= _zikrLast).length;
+    } catch (_) {}
+    return ReminderHealth(
+      notificationsAllowed: await areNotificationsEnabled(),
+      exactAlarmsAllowed: await canScheduleExactNotifications(),
+      batteryUnrestricted: await isIgnoringBatteryOptimizations(),
+      pendingReminderAlarms: pendingReminders,
+      pendingTotal: pendingTotal,
     );
   }
 

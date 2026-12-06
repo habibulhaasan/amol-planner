@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../../data/services/notification_service.dart';
 import '../../../domain/constants.dart';
 import '../../../domain/models.dart';
 import '../../core/planner_vm.dart';
@@ -263,22 +264,38 @@ class RemindersView extends StatelessWidget {
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            TextButton.icon(
-                              onPressed: () async {
-                                final name = titleCtrl.text.trim().isEmpty
-                                    ? 'রিমাইন্ডার'
-                                    : titleCtrl.text.trim();
-                                await vm.testReminderNotification(
-                                  title: name,
-                                  soundId: sound,
-                                  soundUri: soundUri,
-                                  audioStream: audioStream,
-                                  displayMode: displayMode,
-                                );
-                              },
-                              icon: const Icon(Icons.volume_up_outlined,
-                                  size: 18),
-                              label: const Text('এখনই টেস্ট'),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                TextButton.icon(
+                                  onPressed: () => vm.previewSound(
+                                    soundId: sound,
+                                    soundUri: soundUri,
+                                    audioStream: audioStream,
+                                  ),
+                                  icon: const Icon(Icons.volume_up_outlined,
+                                      size: 18),
+                                  label: const Text('সাউন্ড টেস্ট'),
+                                ),
+                                IconButton(
+                                  tooltip: 'নোটিফিকেশন টেস্ট',
+                                  icon: const Icon(
+                                      Icons.notifications_active_outlined,
+                                      size: 20),
+                                  onPressed: () async {
+                                    final name = titleCtrl.text.trim().isEmpty
+                                        ? 'রিমাইন্ডার'
+                                        : titleCtrl.text.trim();
+                                    await vm.testReminderNotification(
+                                      title: name,
+                                      soundId: sound,
+                                      soundUri: soundUri,
+                                      audioStream: audioStream,
+                                      displayMode: displayMode,
+                                    );
+                                  },
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -574,6 +591,7 @@ class RemindersView extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 92),
         children: [
+          _ReminderHealthCard(vm: vm),
           if (!vm.cfg.ntf)
             Card(
               color: cs.errorContainer,
@@ -730,6 +748,160 @@ class _InfoChip extends StatelessWidget {
             style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+/// Shows the things that decide whether reminders can fire while the app is
+/// closed, with one-tap fixes.
+class _ReminderHealthCard extends StatefulWidget {
+  const _ReminderHealthCard({required this.vm});
+
+  final PlannerViewModel vm;
+
+  @override
+  State<_ReminderHealthCard> createState() => _ReminderHealthCardState();
+}
+
+class _ReminderHealthCardState extends State<_ReminderHealthCard>
+    with WidgetsBindingObserver {
+  ReminderHealth? _h;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  Future<void> _load() async {
+    final h = await widget.vm.reminderHealth();
+    if (mounted) setState(() => _h = h);
+  }
+
+  Future<void> _resync() async {
+    setState(() => _busy = true);
+    await widget.vm.resyncNotifications();
+    await _load();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _row(
+    ColorScheme cs, {
+    required bool ok,
+    required String text,
+    String? action,
+    VoidCallback? onAction,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(
+            ok ? Icons.check_circle : Icons.error_outline,
+            size: 18,
+            color: ok ? Colors.green : cs.error,
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 12.5))),
+          if (!ok && action != null)
+            TextButton(onPressed: onAction, child: Text(action)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final h = _h;
+    if (h == null) return const SizedBox.shrink();
+    final allOk = h.notificationsAllowed &&
+        h.exactAlarmsAllowed &&
+        h.batteryUnrestricted;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(allOk ? Icons.verified_outlined : Icons.warning_amber,
+                    size: 18, color: allOk ? Colors.green : cs.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    allOk
+                        ? 'রিমাইন্ডার প্রস্তুত'
+                        : 'রিমাইন্ডার ঠিকমতো না-ও আসতে পারে',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13.5),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            _row(
+              cs,
+              ok: h.notificationsAllowed,
+              text: 'নোটিফিকেশন অনুমতি',
+              action: 'অনুমতি দিন',
+              onAction: () async {
+                await widget.vm.requestNotificationPermission();
+                _load();
+              },
+            ),
+            _row(
+              cs,
+              ok: h.exactAlarmsAllowed,
+              text: 'সঠিক সময়ে অ্যালার্ম (Alarms & reminders)',
+              action: 'চালু করুন',
+              onAction: () async {
+                await widget.vm.requestExactAlarmsPermission();
+                _load();
+              },
+            ),
+            _row(
+              cs,
+              ok: h.batteryUnrestricted,
+              text: 'ব্যাটারি অপ্টিমাইজেশন বন্ধ',
+              action: 'বন্ধ করুন',
+              onAction: () => widget.vm.openBatteryOptimizationSettings(),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'সিডিউল হয়েছে: রিমাইন্ডার ${toBnDigits(h.pendingReminderAlarms)}টি • মোট ${toBnDigits(h.pendingTotal)}টি',
+                    style: TextStyle(
+                        fontSize: 12, color: cs.onSurfaceVariant),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _busy ? null : _resync,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('রি-সিডিউল'),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -14,3 +14,10 @@ Plus all files from round 1 (notification_service, notification_actions, manifes
 - lib/ui/core/planner_vm.dart                       -> plumbing
 - lib/ui/features/reminders/reminders_view.dart     -> "pick sound from storage", "first reminder time", "test now"
 - android/.../MainActivity.kt                       -> importSound (MediaStore)
+
+# Round 4
+- AndroidManifest.xml: USE_EXACT_ALARM (exact alarms auto-granted)
+- MainActivity.kt: playSound supports custom URI
+- notification_service.dart: alarm-clock mode for intervals <= 15 min, previewSound, reminderHealth
+- reminders_view.dart: "সাউন্ড টেস্ট" plays the chosen sound; separate notification test; status card with one-tap fixes
+- planner_vm.dart: previewSound / reminderHealth

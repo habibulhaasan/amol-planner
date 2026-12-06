@@ -64,7 +64,8 @@ class MainActivity : FlutterActivity() {
                 "playSound" -> {
                     val soundId = call.argument<String>("soundId") ?: "default"
                     val audioStream = call.argument<String>("audioStream") ?: "notification"
-                    playPresetSound(soundId, audioStream)
+                    val soundUri = call.argument<String>("soundUri")
+                    playPresetSound(soundId, audioStream, soundUri)
                     result.success(null)
                 }
                 "stopSound" -> {
@@ -109,7 +110,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun playPresetSound(soundId: String, audioStream: String) {
+    private fun playPresetSound(soundId: String, audioStream: String, soundUri: String? = null) {
         stopCurrentSound()
         val usage = if (audioStream == "ring") {
             AudioAttributes.USAGE_NOTIFICATION_RINGTONE
@@ -130,7 +131,9 @@ class MainActivity : FlutterActivity() {
                 "darud_swa" -> R.raw.darud_swa
                 else -> 0
             }
-            if (resId != 0) {
+            if (soundId == "custom" && !soundUri.isNullOrEmpty()) {
+                mp.setDataSource(applicationContext, Uri.parse(soundUri))
+            } else if (resId != 0) {
                 val afd = resources.openRawResourceFd(resId)
                 mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
                 afd.close()
