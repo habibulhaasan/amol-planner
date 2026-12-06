@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:amol_planner/data/repositories/planner_repository.dart';
 import 'package:amol_planner/data/services/firestore_service.dart';
 import 'package:amol_planner/data/services/notification_service.dart';
 import 'package:amol_planner/domain/models.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -205,6 +207,32 @@ class _FakeFirestoreService implements FirestoreService {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const audioChannel = MethodChannel('com.amolplanner.hasan/audio');
+  final nativeReminders = <Map<String, dynamic>>[];
+
+  setUp(() {
+    nativeReminders.clear();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(audioChannel, (call) async {
+      if (call.method == 'setReminders') {
+        final decoded = jsonDecode(call.arguments as String) as List<dynamic>;
+        nativeReminders
+          ..clear()
+          ..addAll(decoded.map((e) => Map<String, dynamic>.from(e as Map)));
+        return true;
+      }
+      if (call.method == 'clearReminders') {
+        nativeReminders.clear();
+        return true;
+      }
+      if (call.method == 'isIgnoringBatteryOptimizations') {
+        return true;
+      }
+      return null;
+    });
+  });
+
   group('NotificationService exact permission & scheduling', () {
     test('uses exactAllowWhileIdle when exact alarms are permitted', () async {
       final backend = _FakeNotificationBackend()
@@ -247,7 +275,8 @@ void main() {
 
       expect(result.isExactAndComplete, isTrue);
       expect(result.usedInexactFallback, isFalse);
-      expect(result.scheduledCount, greaterThan(2));
+      expect(result.scheduledCount, 2);
+      expect(nativeReminders.length, 1);
       expect(
         backend.scheduled.every((s) => s.mode == AndroidScheduleMode.exactAllowWhileIdle),
         isTrue,
@@ -337,8 +366,11 @@ void main() {
       final ids = backend.scheduled.map((s) => s.id).toList();
       expect(ids.where((id) => id >= 100 && id <= 199).length, 100);
       expect(ids.where((id) => id >= 300 && id <= 349).length, 1);
-      expect(ids.where((id) => id >= 1000 && id <= 1149).length, 1);
-      expect(ids.where((id) => id >= 600 && id <= 749), isNotEmpty);
+      expect(ids.where((id) => id >= 1000 && id <= 1149), isNotEmpty);
+      expect(
+        nativeReminders.any((r) => (r['title'] as String).contains('ইস্তিগফার')),
+        isTrue,
+      );
       expect(ids.toSet().length, ids.length);
       expect(res.scheduledCount, ids.length);
     });
@@ -471,9 +503,11 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 30));
 
       expect(backend.cancelAllCount, 1);
-      expect(backend.scheduled, isNotEmpty);
+      expect(nativeReminders, isNotEmpty);
       expect(
-        backend.scheduled.any((s) => (s.title ?? '').contains('দরুদ রিমাইন্ডার')),
+        nativeReminders.any(
+          (r) => (r['title'] as String).contains('দরুদ রিমাইন্ডার'),
+        ),
         isTrue,
       );
       expect(updates, greaterThan(0));

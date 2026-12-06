@@ -21,3 +21,11 @@ Plus all files from round 1 (notification_service, notification_actions, manifes
 - notification_service.dart: alarm-clock mode for intervals <= 15 min, previewSound, reminderHealth
 - reminders_view.dart: "সাউন্ড টেস্ট" plays the chosen sound; separate notification test; status card with one-tap fixes
 - planner_vm.dart: previewSound / reminderHealth
+
+# Round 5 - reminders rebuilt (root-cause fix)
+Old design pre-registered up to 150 alarms starting from the beginning of the day, so with 3 reminders
+everything after ~09:00 was never scheduled. Now each reminder has ONE native self-chaining exact alarm.
+- NEW android/.../ReminderScheduler.kt, ReminderReceiver.kt
+- AndroidManifest.xml (receiver), MainActivity.kt (setReminders/clearReminders/getReminderStatus)
+- notification_service.dart: zikr removed from plugin plan; _syncNativeReminders; health uses native status
+- reminders_view.dart: status card shows next reminder time

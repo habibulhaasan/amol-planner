@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
@@ -205,8 +206,10 @@ class ReminderHealth {
     required this.batteryUnrestricted,
     required this.pendingReminderAlarms,
     required this.pendingTotal,
+    this.nextReminder,
   });
 
+  final DateTime? nextReminder;
   final bool notificationsAllowed;
   final bool exactAlarmsAllowed;
   final bool batteryUnrestricted;
@@ -224,6 +227,7 @@ class _Planned {
     required this.details,
     this.match,
     this.payload,
+    // ignore: unused_element_parameter
     this.alarmClock = false,
   });
 
@@ -436,7 +440,6 @@ class NotificationService {
   // ---- ID ranges (kept well under Android's ~500 concurrent alarm limit) ----
   static const int _calFirst = 100, _calLast = 199; // one-shot calendar tasks
   static const int _catFirst = 300, _catLast = 349; // daily category reminders
-  static const int _zikrFirst = 600, _zikrLast = 749; // interval reminders
   static const int _habitFirst = 1000, _habitLast = 1149; // habit reminders
   static const int _debugId = 9000;
   static const int _habitRollingDays = 21;
@@ -517,6 +520,7 @@ class NotificationService {
         errors.add('cancelAll failed: $e');
       }
       _lastFingerprint = null;
+      await _syncNativeReminders(config, false, errors);
       final result = NotificationSyncResult(
         notificationsEnabled: false,
         exactAlarmsPermitted: await canScheduleExactNotifications(),
@@ -562,6 +566,8 @@ class NotificationService {
     }
 
     final now = nowOverride ?? DateTime.now();
+    // Interval reminders: always (re)arm; cheap and idempotent.
+    await _syncNativeReminders(config, true, errors);
     final plan = await _buildPlan(
       now: now,
       config: config,
@@ -625,6 +631,49 @@ class NotificationService {
     lastSyncResult = result;
     _lastFingerprint = failedCount == 0 ? fingerprint : null;
     return result;
+  }
+
+  /// Hands the interval reminders to the native scheduler. Each reminder
+  /// keeps exactly one pending exact alarm (its next slot) and re-arms itself
+  /// every time it fires, so it keeps working for days with the app closed.
+  Future<void> _syncNativeReminders(
+    PlannerConfig config,
+    bool enabled,
+    List<String> errors,
+  ) async {
+    try {
+      if (!enabled) {
+        await _native.invokeMethod<bool>('clearReminders');
+        return;
+      }
+      final list = <Map<String, dynamic>>[];
+      for (final r in config.reminders.where((r) => r.enabled)) {
+        final details = await _ensureReminderDetails(
+          soundId: r.sound,
+          soundUri: r.soundUri,
+          audioStream: r.audioStream,
+          displayMode: r.displayMode,
+          errors: errors,
+        );
+        final interval = r.intervalMin.clamp(5, 720);
+        list.add({
+          'id': r.id,
+          'title': 'Amol Planner · ${r.title}',
+          'body': 'এখন ${r.title}-এর সময় হয়েছে',
+          'intervalMin': interval,
+          'startAt': r.startAt,
+          'stopFrom': r.stopFrom,
+          'stopTo': r.stopTo,
+          'channelId': details.android?.channelId,
+          // Alarm-clock alarms are exempt from Doze's ~9 min throttling.
+          'alarmClock': interval <= 15,
+        });
+      }
+      await _native.invokeMethod<bool>('setReminders', jsonEncode(list));
+    } catch (e, st) {
+      _logError('Failed syncing native reminders', e, st);
+      errors.add('reminders: $e');
+    }
   }
 
   Future<List<_Planned>> _buildPlan({
@@ -753,55 +802,8 @@ class NotificationService {
       }
     }
 
-    // 4. Interval ("zikr") reminders. Each reminder becomes a set of DAILY
-    //    repeating time slots (e.g. every 60 min from wake-up time until quiet
-    //    hours). These keep firing indefinitely without the app being opened,
-    //    unlike the old 72-hour one-shot window.
-    var zikrId = _zikrFirst;
-    final active = config.reminders.where((r) => r.enabled).toList();
-    if (active.isNotEmpty) {
-      final budget = _zikrLast - _zikrFirst + 1;
-      final perReminderCap = (budget ~/ active.length).clamp(6, budget);
-      for (final r in active) {
-        if (zikrId > _zikrLast) break;
-        final details = await _ensureReminderDetails(
-          soundId: r.sound,
-          soundUri: r.soundUri,
-          audioStream: r.audioStream,
-          displayMode: r.displayMode,
-          errors: errors,
-        );
-        final step = r.intervalMin.clamp(5, 720);
-        // First reminder of the day: explicit start time, else the end of the
-        // quiet range (wake-up), else midnight.
-        final anchor =
-            _parseMinutes(r.startAt) ?? _parseMinutes(r.stopTo) ?? 0;
-        var count = 0;
-        for (var k = 0; k * step < 1440; k++) {
-          if (count >= perReminderCap || zikrId > _zikrLast) break;
-          final minute = (anchor + k * step) % 1440;
-          final probe = DateTime(now.year, now.month, now.day, minute ~/ 60, minute % 60);
-          if (isInQuietRange(probe, r.stopFrom, r.stopTo)) continue;
-          plan.add(_Planned(
-            kind: 'zikr',
-            id: zikrId++,
-            title: 'Amol Planner · ${r.title}',
-            body: 'এখন ${r.title}-এর সময় হয়েছে',
-            when: _nextOccurrence(now, minute ~/ 60, minute % 60),
-            details: details,
-            match: DateTimeComponents.time,
-            // Short intervals (<= 15 min) are throttled by Android's Doze
-            // (max ~1 exact alarm / 9 min). Alarm-clock alarms are exempt.
-            alarmClock: step <= 15,
-          ));
-          count++;
-        }
-        if (count >= perReminderCap && (count * step) < 1440) {
-          _logWarning(
-              'Reminder "${r.title}" capped at $count daily alarms; increase the interval to cover the whole day.');
-        }
-      }
-    }
+    // 4. Interval reminders are NOT scheduled here. They are handled by the
+    //    native self-chaining scheduler (see _syncNativeReminders).
 
     return plan;
   }
@@ -902,20 +904,28 @@ class NotificationService {
   /// Snapshot used by the reminders screen to explain why alarms may not fire.
   Future<ReminderHealth> reminderHealth() async {
     await init();
-    var pendingReminders = 0;
     var pendingTotal = 0;
     try {
-      final pending = await _backend.pendingNotificationRequests();
-      pendingTotal = pending.length;
-      pendingReminders =
-          pending.where((p) => p.id >= _zikrFirst && p.id <= _zikrLast).length;
+      pendingTotal = (await _backend.pendingNotificationRequests()).length;
+    } catch (_) {}
+    var armed = 0;
+    DateTime? next;
+    try {
+      final res = await _native.invokeMethod<List<dynamic>>('getReminderStatus');
+      for (final e in res ?? const <dynamic>[]) {
+        final ms = (e as Map)['next'] as int;
+        armed++;
+        final t = DateTime.fromMillisecondsSinceEpoch(ms);
+        if (next == null || t.isBefore(next)) next = t;
+      }
     } catch (_) {}
     return ReminderHealth(
       notificationsAllowed: await areNotificationsEnabled(),
       exactAlarmsAllowed: await canScheduleExactNotifications(),
       batteryUnrestricted: await isIgnoringBatteryOptimizations(),
-      pendingReminderAlarms: pendingReminders,
+      pendingReminderAlarms: armed,
       pendingTotal: pendingTotal,
+      nextReminder: next,
     );
   }
 

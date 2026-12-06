@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:amol_planner/data/repositories/planner_repository.dart';
 import 'package:amol_planner/data/services/firestore_service.dart';
 import 'package:amol_planner/data/services/notification_service.dart';
 import 'package:amol_planner/domain/models.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -203,6 +205,32 @@ class _RecordingFirestore implements FirestoreService {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const audioChannel = MethodChannel('com.amolplanner.hasan/audio');
+  final nativeReminders = <Map<String, dynamic>>[];
+
+  setUp(() {
+    nativeReminders.clear();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(audioChannel, (call) async {
+      if (call.method == 'setReminders') {
+        final decoded = jsonDecode(call.arguments as String) as List<dynamic>;
+        nativeReminders
+          ..clear()
+          ..addAll(decoded.map((e) => Map<String, dynamic>.from(e as Map)));
+        return true;
+      }
+      if (call.method == 'clearReminders') {
+        nativeReminders.clear();
+        return true;
+      }
+      if (call.method == 'isIgnoringBatteryOptimizations') {
+        return true;
+      }
+      return null;
+    });
+  });
+
   group('PlannerRepository offline persistence, retry & UID isolation', () {
     test('submits edits promptly without debounce loss on stop()', () async {
       final fs = _RecordingFirestore();
@@ -368,9 +396,13 @@ void main() {
         nowOverride: now,
       );
 
-      expect(res.scheduledCount, 8);
-      expect(backend.scheduledIds.first, 600);
-      expect(backend.scheduledIds.last, 607);
+      expect(res.isExactAndComplete, isTrue);
+      expect(nativeReminders.length, 1);
+      expect(nativeReminders.single['intervalMin'], 180);
+      expect(
+        (nativeReminders.single['title'] as String).contains('দরুদ রিমাইন্ডার'),
+        isTrue,
+      );
     });
   });
 }

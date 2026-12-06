@@ -75,6 +75,23 @@ class MainActivity : FlutterActivity() {
                 "getLocalTimezone" -> {
                     result.success(TimeZone.getDefault().id)
                 }
+                "setReminders" -> {
+                    try {
+                        ReminderScheduler.setAll(applicationContext, call.arguments as? String ?: "[]")
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("reminders", e.message, null)
+                    }
+                }
+                "clearReminders" -> {
+                    ReminderScheduler.clearAll(applicationContext)
+                    result.success(true)
+                }
+                "getReminderStatus" -> {
+                    val list = ReminderScheduler.nextTimes(applicationContext)
+                        .map { mapOf("id" to it.first, "next" to it.second) }
+                    result.success(list)
+                }
                 "importSound" -> {
                     val path = call.argument<String>("path")
                     val name = call.argument<String>("name") ?: "sound.mp3"

@@ -888,7 +888,9 @@ class _ReminderHealthCardState extends State<_ReminderHealthCard>
               children: [
                 Expanded(
                   child: Text(
-                    'সিডিউল হয়েছে: রিমাইন্ডার ${toBnDigits(h.pendingReminderAlarms)}টি • মোট ${toBnDigits(h.pendingTotal)}টি',
+                    h.nextReminder == null
+                        ? 'কোনো রিমাইন্ডার সিডিউল হয়নি'
+                        : 'পরবর্তী রিমাইন্ডার: ${toBnDigits(h.nextReminder!.hour.toString().padLeft(2, '0'))}:${toBnDigits(h.nextReminder!.minute.toString().padLeft(2, '0'))} • সক্রিয় ${toBnDigits(h.pendingReminderAlarms)}টি',
                     style: TextStyle(
                         fontSize: 12, color: cs.onSurfaceVariant),
                   ),
