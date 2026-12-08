@@ -9,6 +9,7 @@ import '../../data/repositories/planner_repository.dart';
 import '../../data/services/auth_service.dart';
 import '../../data/services/firestore_service.dart';
 import '../../data/services/notification_service.dart';
+import '../../domain/constants.dart';
 import '../../domain/models.dart';
 
 class PlannerViewModel extends ChangeNotifier {
@@ -39,6 +40,7 @@ class PlannerViewModel extends ChangeNotifier {
   bool _appliedStartPage = false;
 
   StreamSubscription<User?>? _authSub;
+  bool _hadUser = false;
   StreamSubscription<List<ConnectivityResult>>? _connSub;
 
   PlannerConfig get cfg => _repo.config;
@@ -68,8 +70,13 @@ class PlannerViewModel extends ChangeNotifier {
       if (u == null) {
         _appliedStartPage = false;
         _repo.stop();
+        // A user was signed in and now isn't (sign-out, deleted account,
+        // revoked session): drop all of their alarms from this device.
+        if (_hadUser) unawaited(_ntf.clearAll());
+        _hadUser = false;
         notifyListeners();
       } else {
+        _hadUser = true;
         _repo.start(u.uid, () {
           if (_repo.ready && !_appliedStartPage) {
             _appliedStartPage = true;
@@ -506,7 +513,12 @@ class PlannerViewModel extends ChangeNotifier {
     _repo.updateConfig(uid, (c) {
       for (final r in c.reminders) {
         if (r.id == id) {
-          if (title != null && title.trim().isNotEmpty) r.title = title.trim();
+          // The three built-in reminders keep their fixed names.
+          if (title != null &&
+              title.trim().isNotEmpty &&
+              !isDefaultReminder(r.id)) {
+            r.title = title.trim();
+          }
           if (enabled != null) r.enabled = enabled;
           if (intervalMin != null) r.intervalMin = intervalMin.clamp(5, 720);
           if (clearStopRange) {
@@ -535,7 +547,7 @@ class PlannerViewModel extends ChangeNotifier {
 
   void deleteReminder(String id) {
     final uid = user?.uid;
-    if (uid == null) return;
+    if (uid == null || isDefaultReminder(id)) return; // built-ins are permanent
     _repo.updateConfig(uid, (c) {
       c.reminders.removeWhere((r) => r.id == id);
     });

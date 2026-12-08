@@ -134,13 +134,18 @@ bool isPresetReminderSound(String id) {
   return reminderSoundPresets.any((s) => s.id == id);
 }
 
+/// Sounds offered for a reminder. The list is narrowed to the matching
+/// family (দরুদ / ইস্তিগফার / তাসবীহ) but [keepId] (the sound the reminder
+/// already uses) is always included, so editing never silently changes it.
 List<ReminderSoundPreset> reminderSoundPresetsFor({
   String? reminderId,
   String? title,
+  String? keepId,
 }) {
   final t = (title ?? '').trim();
   bool keepPreset(ReminderSoundPreset s) {
     if (s.id == 'default' || s.id == 'custom') return true;
+    if (keepId != null && s.id == keepId) return true;
     if (reminderId == 'rem_darud' || t.contains('দরুদ')) {
       return s.id.startsWith('darud_');
     }
@@ -162,3 +167,12 @@ String reminderSoundLabel(String id) {
   }
   return 'ডিফল্ট নোটিফিকেশন সাউন্ড';
 }
+
+/// Ids of the three built-in reminders. Their titles are fixed.
+const Set<String> kDefaultReminderIds = {
+  'rem_darud',
+  'rem_istighfar',
+  'rem_tasbih',
+};
+
+bool isDefaultReminder(String id) => kDefaultReminderIds.contains(id);

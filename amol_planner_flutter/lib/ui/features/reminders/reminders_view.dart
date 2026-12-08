@@ -24,6 +24,8 @@ class RemindersView extends StatelessWidget {
     ZikrReminder? existing,
   }) async {
     final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final isDefaultReminderItem =
+        existing != null && isDefaultReminder(existing.id);
     int intervalMin = existing?.intervalMin ?? 60;
     final customMinCtrl = TextEditingController(text: '$intervalMin');
     bool hasQuietRange =
@@ -83,7 +85,7 @@ class RemindersView extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (existing != null)
+                      if (existing != null && !isDefaultReminderItem)
                         IconButton(
                           tooltip: 'মুছুন',
                           icon: Icon(Icons.delete_outline, color: cs.error),
@@ -108,10 +110,17 @@ class RemindersView extends StatelessWidget {
                       children: [
                         TextField(
                           controller: titleCtrl,
-                          decoration: const InputDecoration(
+                          readOnly: isDefaultReminderItem,
+                          decoration: InputDecoration(
                             labelText: 'রিমাইন্ডারের নাম',
                             hintText: 'যেমন: দরুদ রিমাইন্ডার',
-                            border: OutlineInputBorder(),
+                            border: const OutlineInputBorder(),
+                            helperText: isDefaultReminderItem
+                                ? 'ডিফল্ট রিমাইন্ডারের নাম পরিবর্তন করা যায় না'
+                                : null,
+                            suffixIcon: isDefaultReminderItem
+                                ? const Icon(Icons.lock_outline, size: 18)
+                                : null,
                           ),
                         ),
                         const SizedBox(height: 16),
@@ -301,9 +310,12 @@ class RemindersView extends StatelessWidget {
                         ),
                         Builder(
                           builder: (_) {
+                            // Filter by the saved title when editing, so renaming a
+                            // reminder never changes which sounds are offered.
                             final soundOptions = reminderSoundPresetsFor(
                               reminderId: existing?.id,
-                              title: titleCtrl.text,
+                              title: existing?.title ?? titleCtrl.text,
+                              keepId: sound,
                             );
                             final activeSound =
                                 soundOptions.any((s) => s.id == sound)

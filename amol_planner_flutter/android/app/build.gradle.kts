@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -25,18 +27,30 @@ android {
         multiDexEnabled = true
     }
 
+    // Signing credentials live in android/key.properties (git-ignored), never in
+    // source control. See android/key.properties.example.
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("key.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    val hasReleaseKey = keystoreProps.getProperty("storeFile") != null
+
     signingConfigs {
-        create("release") {
-            storeFile = file("amol-release.keystore")
-            storePassword = "amolplanner123"
-            keyAlias = "amolplanner"
-            keyPassword = "amolplanner123"
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            // Falls back to the debug key when key.properties is absent so
+            // `flutter run --release` still works on a fresh checkout.
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
             // R8 stripped the generic type info flutter_local_notifications needs
             // (Gson TypeToken) and the raw sound resources, which crashes the
             // app when it loads/fires scheduled notifications in release builds.

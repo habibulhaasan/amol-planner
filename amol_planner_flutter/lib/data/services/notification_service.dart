@@ -881,6 +881,24 @@ class NotificationService {
     );
   }
 
+  /// Removes EVERY scheduled alarm (plugin + native reminders). Used on
+  /// sign-out so one account's reminders never fire for another user.
+  Future<void> clearAll() async {
+    try {
+      await init();
+      await _backend.cancelAll();
+    } catch (e, st) {
+      _logError('Failed cancelling notifications on clearAll', e, st);
+    }
+    try {
+      await _native.invokeMethod<bool>('clearReminders');
+    } catch (e, st) {
+      _logError('Failed clearing native reminders', e, st);
+    }
+    _lastFingerprint = null;
+    lastSyncResult = null;
+  }
+
   /// Plays the selected sound immediately (no notification), on the
   /// volume stream chosen in the reminder settings.
   Future<void> previewSound({

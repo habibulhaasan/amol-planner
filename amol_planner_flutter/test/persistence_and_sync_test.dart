@@ -297,6 +297,54 @@ void main() {
       fs.dispose();
     });
 
+    test('applies cached snapshots that still carry pending writes (offline cold start)', () async {
+      final fs = _RecordingFirestore();
+      final backend = _RaceTestBackend();
+      final repo = PlannerRepository(
+        firestore: fs,
+        notifications: NotificationService(backend: backend),
+      );
+
+      repo.start('user-A', () {});
+      // Edits made offline in a PREVIOUS session arrive as a snapshot with
+      // pending writes. They must be loaded, not ignored.
+      fs.cfgCtrl.add(
+        _FakeDocSnap(
+          PlannerConfig(title: 'Saved Offline').toJson(),
+          hasPendingWrites: true,
+        ),
+      );
+      fs.habitsCtrl.add(_FakeQuerySnap(hasPendingWrites: true));
+      fs.calCtrl.add(_FakeQuerySnap(hasPendingWrites: true));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(repo.config.title, 'Saved Offline');
+      expect(repo.ready, isTrue);
+
+      repo.stop();
+      fs.dispose();
+    });
+
+    test('a failed config load never cancels already-registered alarms', () async {
+      final fs = _RecordingFirestore();
+      final backend = _RaceTestBackend();
+      final repo = PlannerRepository(
+        firestore: fs,
+        notifications: NotificationService(backend: backend),
+      );
+
+      repo.start('user-A', () {});
+      fs.cfgCtrl.addError(Exception('boom'));
+      fs.habitsCtrl.add(_FakeQuerySnap());
+      fs.calCtrl.add(_FakeQuerySnap());
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(backend.cancelAllCount, 0);
+
+      repo.stop();
+      fs.dispose();
+    });
+
     test('isolates UID transitions so old user data never writes to new user', () async {
       final fs = _RecordingFirestore();
       final ntf = NotificationService(backend: _RaceTestBackend());

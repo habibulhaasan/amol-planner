@@ -1,0 +1,5 @@
+# Copy to android/key.properties (git-ignored) and fill in your values.
+storeFile=amol-release.keystore
+storePassword=<your keystore password>
+keyAlias=<your key alias>
+keyPassword=<your key password>

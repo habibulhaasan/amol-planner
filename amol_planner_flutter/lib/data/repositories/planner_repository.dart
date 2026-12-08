@@ -49,6 +49,11 @@ class PlannerRepository {
 
   String? _activeUid;
   bool _gotCfg = false, _gotH = false, _gotC = false;
+
+  /// True only once REAL user data (not the in-memory defaults) is known.
+  /// Notifications are re-planned only when both are true, so a slow, failed
+  /// or cache-miss load can never wipe alarms that are already registered.
+  bool _cfgLoaded = false, _calLoaded = false;
   bool _cfgPending = false, _hPending = false, _cPending = false;
   void Function()? _onUpdate;
 
@@ -57,6 +62,7 @@ class PlannerRepository {
     _activeUid = uid;
     _onUpdate = onUpdate;
     _gotCfg = _gotH = _gotC = false;
+    _cfgLoaded = _calLoaded = false;
     _cfgPending = _hPending = _cPending = false;
     ready = false;
     error = null;
@@ -75,16 +81,24 @@ class PlannerRepository {
           if (_activeUid != uid) return;
           final meta = snap.metadata;
           if (snap.exists) {
-            if (!_dirty.contains('cfg') && !meta.hasPendingWrites) {
+            // A snapshot that still has pending writes is NOT stale: it is the
+            // local cache including edits made offline (possibly in a previous
+            // session). Skipping it left the app on defaults after a restart,
+            // which then cancelled every alarm. Only skip while an edit from
+            // THIS session is still in flight (_dirty).
+            if (!_dirty.contains('cfg')) {
               config = PlannerConfig.fromJson(snap.data());
             }
+            _cfgLoaded = true;
           } else if (!meta.isFromCache) {
+            // Server confirmed there is no config yet: seed the defaults.
             _submitNow(uid, 'cfg', 'config');
+            _cfgLoaded = true;
           }
           _gotCfg = true;
           _cfgPending = meta.hasPendingWrites;
           _recomputePending();
-          if (_gotCfg && _gotC) {
+          if (_cfgLoaded && _calLoaded) {
             unawaited(_syncNotifications());
           }
           checkReady();
@@ -93,10 +107,8 @@ class PlannerRepository {
           if (_activeUid != uid) return;
           error = FirestoreService.describeError(e);
           developer.log('watchConfig error', name: 'PlannerRepository', error: e, stackTrace: st);
+          // Do not plan notifications from defaults after a failed load.
           _gotCfg = true;
-          if (_gotCfg && _gotC) {
-            unawaited(_syncNotifications());
-          }
           checkReady();
         },
       ),
@@ -108,9 +120,7 @@ class PlannerRepository {
           if (_activeUid != uid) return;
           for (final c in snap.docChanges) {
             final key = c.doc.id;
-            if (_dirty.contains('h|$key') || c.doc.metadata.hasPendingWrites) {
-              continue;
-            }
+            if (_dirty.contains('h|$key')) continue;
             if (c.type == DocumentChangeType.removed) {
               months.remove(key);
             } else {
@@ -138,9 +148,7 @@ class PlannerRepository {
           if (_activeUid != uid) return;
           for (final c in snap.docChanges) {
             final key = c.doc.id;
-            if (_dirty.contains('c|$key') || c.doc.metadata.hasPendingWrites) {
-              continue;
-            }
+            if (_dirty.contains('c|$key')) continue;
             if (c.type == DocumentChangeType.removed) {
               calendar.remove(key);
             } else {
@@ -148,9 +156,10 @@ class PlannerRepository {
             }
           }
           _gotC = true;
+          _calLoaded = true;
           _cPending = snap.metadata.hasPendingWrites;
           _recomputePending();
-          if (_gotCfg && _gotC) {
+          if (_cfgLoaded && _calLoaded) {
             unawaited(_syncNotifications());
           }
           checkReady();
@@ -160,9 +169,6 @@ class PlannerRepository {
           error = FirestoreService.describeError(e);
           developer.log('watchCalendar error', name: 'PlannerRepository', error: e, stackTrace: st);
           _gotC = true;
-          if (_gotCfg && _gotC) {
-            unawaited(_syncNotifications());
-          }
           checkReady();
         },
       ),
@@ -184,7 +190,11 @@ class PlannerRepository {
       }
     }
     if (_inFlight.isNotEmpty) {
-      await Future.wait(_inFlight.toList());
+      // Offline, Firestore only completes a write once the server acknowledges
+      // it, but the write is already safe in the persistent local queue.
+      // Never block (e.g. sign-out) on the network.
+      await Future.wait(_inFlight.toList())
+          .timeout(const Duration(seconds: 3), onTimeout: () => <void>[]);
     }
   }
 
@@ -227,6 +237,7 @@ class PlannerRepository {
     calendar.clear();
     config = PlannerConfig();
     _gotCfg = _gotH = _gotC = false;
+    _cfgLoaded = _calLoaded = false;
     _cfgPending = _hPending = _cPending = false;
     hasPendingWrites = false;
     ready = false;
@@ -245,6 +256,7 @@ class PlannerRepository {
   void updateConfig(String uid, void Function(PlannerConfig c) fn) {
     if (_activeUid != null && _activeUid != uid) return;
     fn(config);
+    _cfgLoaded = true; // a deliberate local edit is authoritative
     _submitNow(uid, 'cfg', 'config');
     unawaited(_syncNotifications());
   }
@@ -277,7 +289,7 @@ class PlannerRepository {
       _syncNotifications(force: true);
 
   Future<NotificationSyncResult?> _syncNotifications({bool force = false}) async {
-    if (!_gotCfg) return null;
+    if (!_cfgLoaded || !_calLoaded) return null;
     final res = await _ntf.syncScheduledTasks(
       enabled: config.ntf,
       config: config,
@@ -309,6 +321,7 @@ class PlannerRepository {
       config = PlannerConfig.fromJson(
         Map<String, dynamic>.from(map['config'] as Map),
       );
+      _cfgLoaded = true;
       _submitNow(uid, 'cfg', 'config');
     }
     if (map['habits'] is Map) {

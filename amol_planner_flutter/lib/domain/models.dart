@@ -211,6 +211,15 @@ class PlannerConfig {
   List<CategoryGroup> cats;
   List<ZikrReminder> reminders;
 
+  /// The three built-in reminders can't be deleted: re-add any that are
+  /// missing (e.g. removed by an older app version), keeping the user's own.
+  static List<ZikrReminder> _withDefaultReminders(List<ZikrReminder> saved) {
+    final have = saved.map((r) => r.id).toSet();
+    final missing =
+        buildDefaultReminders().where((d) => !have.contains(d.id)).toList();
+    return [...missing, ...saved];
+  }
+
   static List<ZikrReminder> buildDefaultReminders() => [
         ZikrReminder(
           id: 'rem_darud',
@@ -286,10 +295,12 @@ class PlannerConfig {
               .toList()
           : def.cats,
       reminders: (raw['reminders'] is List)
-          ? (raw['reminders'] as List)
-              .map((e) =>
-                  ZikrReminder.fromJson(Map<String, dynamic>.from(e as Map)))
-              .toList()
+          ? _withDefaultReminders(
+              (raw['reminders'] as List)
+                  .map((e) => ZikrReminder.fromJson(
+                      Map<String, dynamic>.from(e as Map)))
+                  .toList(),
+            )
           : def.reminders,
     );
   }
